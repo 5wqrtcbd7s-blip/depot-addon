@@ -1,0 +1,933 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>body{margin:0;font-size:14px}img{max-width:100%}[hidden]{display:none!important}</style></head><body>
+<title>Mein Depot</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap">
+<style>
+/* Layout: sticky header with tabs, one column of sections; summary tiles first, then charts, then detail tables. */
+:root{
+  --bg:#f3f6f6; --surface:#ffffff; --surface-2:#eef2f2; --line:#dde4e4; --line-strong:#c4cdcd;
+  --fg:#14201f; --fg-2:#566664; --accent:#0d6b5f; --accent-fg:#ffffff; --accent-soft:#dcefeb;
+  --good:#0a7d24; --good-soft:#e1f3e4; --bad:#c23334; --bad-soft:#fbe5e5; --warn:#a86b00; --warn-soft:#fdf1d8;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s8:#9aa6a5;
+  --grid:#e7ecec; --axis:#c2cbcb;
+  --f-display:"Manrope",system-ui,sans-serif; --f-body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e1514; --surface:#162020; --surface-2:#1d2928; --line:#2a3736; --line-strong:#3b4a49;
+  --fg:#e8efee; --fg-2:#9aaaa8; --accent:#3fb8a5; --accent-fg:#06211d; --accent-soft:#183a35;
+  --good:#53c556; --good-soft:#173a1f; --bad:#ef6a6b; --bad-soft:#3d1c1d; --warn:#f2b84b; --warn-soft:#3a2e14;
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s8:#6f7d7c;
+  --grid:#25302f; --axis:#435150; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e1514; --surface:#162020; --surface-2:#1d2928; --line:#2a3736; --line-strong:#3b4a49;
+  --fg:#e8efee; --fg-2:#9aaaa8; --accent:#3fb8a5; --accent-fg:#06211d; --accent-soft:#183a35;
+  --good:#53c556; --good-soft:#173a1f; --bad:#ef6a6b; --bad-soft:#3d1c1d; --warn:#f2b84b; --warn-soft:#3a2e14;
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s8:#6f7d7c;
+  --grid:#25302f; --axis:#435150; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance;letter-spacing:-.01em}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:12px 6px;flex-wrap:wrap}
+.brand h1{font-size:20px;font-weight:800;display:flex;align-items:center;gap:10px}
+.logo{width:26px;height:26px;border-radius:7px;background:var(--accent);display:grid;place-items:center}
+.store-chip{font-size:12px;color:var(--fg-2);display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--fg-2)}
+.dot.ok{background:var(--good)} .dot.warn{background:var(--warn)}
+nav.tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+nav.tabs::-webkit-scrollbar{display:none}
+nav.tabs a{padding:10px 12px;color:var(--fg-2);text-decoration:none;font-weight:600;white-space:nowrap;border-bottom:2px solid transparent}
+nav.tabs a:hover{color:var(--fg)}
+nav.tabs a[aria-current="page"]{color:var(--accent);border-bottom-color:var(--accent)}
+main{padding-block:20px 60px;display:grid;gap:20px}
+.banner{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--warn-soft);border:1px solid color-mix(in srgb,var(--warn) 35%,transparent);border-radius:var(--r);padding:12px 14px}
+.banner p{margin:0;max-width:75ch}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;min-width:0}
+.card h2{font-size:16px;font-weight:700;margin-bottom:12px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.card h2 small{font-family:var(--f-body);font-weight:500;color:var(--fg-2);font-size:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.tile .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-2);font-weight:600}
+.tile .val{font-family:var(--f-display);font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.2;overflow-wrap:anywhere}
+.tile .sub{font-size:12px;color:var(--fg-2)}
+.tile.hero{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.tile.hero .lbl,.tile.hero .sub{color:inherit;opacity:.85}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
+@media (max-width:420px){.grid2{grid-template-columns:1fr}}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:999px;font-weight:600;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill.up{background:var(--good-soft);color:var(--good)} .pill.down{background:var(--bad-soft);color:var(--bad)} .pill.flat{background:var(--surface-2);color:var(--fg-2)}
+.up-t{color:var(--good)} .down-t{color:var(--bad)}
+.tbl-wrap{overflow-x:auto;margin:0 -16px;padding:0 16px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--fg-2);font-weight:600}
+td.r,th.r{text-align:right}
+td .nm{font-weight:600;white-space:normal;min-width:140px;display:block}
+td .isin{font-size:11px;color:var(--fg-2)}
+tr:last-child td{border-bottom:0}
+tfoot td{font-weight:700;border-top:1px solid var(--line-strong)}
+.muted{color:var(--fg-2)}
+.small{font-size:12px}
+button,.btn{font:inherit;font-weight:600;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface);color:var(--fg);padding:7px 12px;cursor:pointer}
+button:hover{background:var(--surface-2)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+button.primary:hover{filter:brightness(1.08)}
+button.danger{color:var(--bad)}
+button.ghost{border-color:transparent;background:transparent;padding:4px 8px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,select,textarea{font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line-strong);border-radius:8px;padding:7px 9px;min-width:0}
+textarea{width:100%;min-height:90px;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+input.price{width:100px;text-align:right}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end}
+.form label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--fg-2)}
+.form label.wide{grid-column:span 2}
+@media (max-width:420px){.form label.wide{grid-column:auto}}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.legend{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.legend li{display:grid;grid-template-columns:12px 1fr auto auto;gap:8px;align-items:center;font-size:13px}
+.legend .sw{width:12px;height:12px;border-radius:3px}
+.legend .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.donut-row{display:grid;grid-template-columns:200px 1fr;gap:20px;align-items:center}
+@media (max-width:560px){.donut-row{grid-template-columns:1fr;justify-items:center}.donut-row .legend{width:100%}}
+a{color:var(--accent)}
+.legend-g .grp-h{width:100%}
+.grp-h{display:flex;align-items:center;gap:8px}
+.grp-dot{width:12px;height:12px;border-radius:3px;flex:none}
+tr.grp td{background:var(--surface-2);font-weight:700;font-family:var(--f-display);font-size:13px;white-space:normal}
+.split{display:flex;gap:2px;height:14px;border-radius:999px;overflow:hidden;margin:4px 0 14px}
+.split>span{display:block;height:100%}
+.split-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
+.split-col{display:grid;gap:4px;padding-left:12px;border-left:3px solid var(--line)}
+.split-col .big{font-family:var(--f-display);font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.card>svg{display:block;max-height:280px;margin:0 auto}
+svg text{fill:var(--fg-2);font-size:11px;font-family:var(--f-body)}
+#tip{position:fixed;pointer-events:none;z-index:50;background:var(--fg);color:var(--bg);padding:6px 9px;border-radius:6px;font-size:12px;font-variant-numeric:tabular-nums;max-width:260px;white-space:pre-line}
+.empty{padding:24px;text-align:center;color:var(--fg-2)}
+.taxgrid{display:grid;grid-template-columns:1fr auto;gap:6px 16px;font-variant-numeric:tabular-nums}
+.taxgrid .tot{font-weight:700;border-top:1px solid var(--line-strong);padding-top:6px}
+.meter{height:10px;border-radius:999px;background:var(--surface-2);overflow:hidden;border:1px solid var(--line)}
+.meter>span{display:block;height:100%;background:var(--accent);border-radius:999px}
+.note{font-size:12px;color:var(--fg-2);max-width:80ch}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:8px;z-index:60;font-weight:600}
+.drop{border:2px dashed var(--line-strong);border-radius:var(--r);padding:24px;text-align:center;color:var(--fg-2)}
+.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.map-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.map-grid label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--fg-2)}
+.tag{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--surface-2);color:var(--fg-2);font-weight:600}
+@media (prefers-reduced-motion:no-preference){.meter>span{transition:width .4s}}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <h1><span class="logo" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 12 L6 7 L9 9.5 L14 3" stroke="var(--accent-fg)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Mein Depot</h1>
+      <span class="store-chip" id="storeChip"><span class="dot"></span><span>Lade Daten …</span></span>
+    </div>
+    <nav class="tabs" id="tabs" aria-label="Bereiche">
+      <a href="#uebersicht">Übersicht</a>
+      <a href="#positionen">Positionen</a>
+      <a href="#transaktionen">Transaktionen</a>
+      <a href="#dividenden">Dividenden</a>
+      <a href="#steuern">Steuern</a>
+      <a href="#analyse">Analyse</a>
+      <a href="#import">ING-Import</a>
+      <a href="#einstellungen">Einstellungen</a>
+    </nav>
+  </div>
+</header>
+<div class="wrap"><main id="app"></main></div>
+<div id="tip" hidden></div>
+
+<script>
+"use strict";
+/* ---------- Helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtE = new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR"});
+const fmtE0 = new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR",maximumFractionDigits:0});
+const fmtN = new Intl.NumberFormat("de-DE",{maximumFractionDigits:4});
+const fmtP = new Intl.NumberFormat("de-DE",{style:"percent",minimumFractionDigits:1,maximumFractionDigits:1});
+const eur = v => fmtE.format(v||0);
+const eurS = v => (v>0?"+":"") + fmtE.format(v||0);
+const pct = v => (v>0?"+":"") + fmtP.format(isFinite(v)?v:0);
+const todayISO = () => new Date().toISOString().slice(0,10);
+const uid = () => Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4);
+const fmtDate = iso => iso ? iso.split("-").reverse().join(".") : "";
+const pill = (v, txt) => `<span class="pill ${v>0.005?"up":v<-0.005?"down":"flat"}">${v>0.005?"▲":v<-0.005?"▼":"•"} ${esc(txt)}</span>`;
+function toast(msg){document.querySelectorAll(".toast").forEach(x=>x.remove());const t=document.createElement("div");t.className="toast";t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
+
+const KINDS = {
+  aktie:{label:"Aktie", tf:0, topf:"aktien"},
+  etf_aktien:{label:"Aktien-ETF/-Fonds (30 % frei)", tf:0.30, topf:"sonstige"},
+  fonds_misch:{label:"Mischfonds (15 % frei)", tf:0.15, topf:"sonstige"},
+  sonstig:{label:"Anleihe/sonst. Fonds", tf:0, topf:"sonstige"}
+};
+const TYPES = {buy:"Kauf", sell:"Verkauf", div:"Dividende"};
+function guessKind(name,isin){if(/^(IE|LU)/.test(isin||""))return "etf_aktien";return /\b(ETF|UCITS|MSCI|S&P|Index|iShares|Vanguard|Xtrackers|Amundi|Lyxor|SPDR|Invesco|Fonds|FTSE|Stoxx)\b/i.test(name||"") ? "etf_aktien" : "aktie"}
+
+/* Price history: one entry per day per security, newest last, capped. */
+function addHist(sec, date, price){
+  if(!(price>0)||!date) return; const h=sec.hist||(sec.hist=[]);
+  const i=h.findIndex(x=>x.d===date); if(i>-1) h[i].p=price; else h.push({d:date,p:price});
+  h.sort((a,b)=>a.d<b.d?-1:1); if(h.length>800) h.splice(0,h.length-800);
+}
+/* ---------- State ---------- */
+const defaultSettings = () => ({freibetrag:1000, kist:0, vortragAktien:0, vortragSonst:0, fbExtern:0, fbExternYear:0});
+const emptyState = (settings) => ({v:1, tx:[], sec:{}, settings: settings || defaultSettings()});
+function sampleState(){
+  const y = new Date().getFullYear();
+  const s = emptyState();
+  s.sec = {
+    "IE00B4L5Y983":{name:"iShares Core MSCI World (Beispiel)",kind:"etf_aktien",price:108.40,priceDate:todayISO()},
+    "IE00B3RBWM25":{name:"Vanguard FTSE All-World Dist. (Beispiel)",kind:"etf_aktien",price:131.20,priceDate:todayISO()},
+    "DE0008404005":{name:"Allianz SE (Beispiel)",kind:"aktie",price:352.00,priceDate:todayISO()},
+    "DE0007236101":{name:"Siemens AG (Beispiel)",kind:"aktie",price:214.50,priceDate:todayISO()},
+    "US0378331005":{name:"Apple Inc. (Beispiel)",kind:"aktie",price:228.00,priceDate:todayISO()}
+  };
+  let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+  const drift={"IE00B4L5Y983":0.0006,"IE00B3RBWM25":0.0005,"DE0008404005":0.0008,"DE0007236101":0.0001,"US0378331005":-0.0014};
+  for(const [isin,sec] of Object.entries(s.sec)){ let p=sec.price; const pts=[];
+    for(let i=0;i<420;i+=3){const d=new Date();d.setDate(d.getDate()-i);pts.push({d:d.toISOString().slice(0,10),p:+p.toFixed(2)});p=p/(1+drift[isin]*3+(rnd()-0.5)*0.045)}
+    sec.hist=pts.reverse(); }
+  const t = (date,type,isin,qty,price,fees=0,tax=0,amount=0)=>({id:uid(),date,type,isin,name:s.sec[isin].name,qty,price,fees,tax,amount,src:"Beispiel"});
+  s.tx = [
+    t(`${y-2}-03-15`,"buy","IE00B4L5Y983",60,78.10,4.90),
+    t(`${y-2}-06-02`,"buy","DE0008404005",15,232.40,4.90),
+    t(`${y-2}-09-20`,"buy","US0378331005",25,155.30,4.90),
+    t(`${y-1}-01-10`,"buy","IE00B3RBWM25",40,104.80,4.90),
+    t(`${y-1}-05-08`,"div","DE0008404005",0,0,0,46.15,171.00),
+    t(`${y-1}-07-12`,"buy","DE0007236101",20,168.00,4.90),
+    t(`${y-1}-11-03`,"buy","IE00B4L5Y983",30,95.20,4.90),
+    t(`${y}-02-14`,"sell","US0378331005",10,221.00,4.90,0),
+    t(`${y}-03-20`,"div","IE00B3RBWM25",0,0,0,0,24.60),
+    t(`${y}-05-09`,"div","DE0008404005",0,0,0,0,206.25),
+    t(`${y}-06-18`,"div","IE00B3RBWM25",0,0,0,0,31.80),
+    t(`${y}-02-21`,"div","DE0007236101",0,0,0,0,104.00),
+    t(`${y}-09-18`,"div","IE00B3RBWM25",0,0,0,0,22.40),
+    t(`${y}-08-14`,"div","US0378331005",0,0,0,0,3.85)
+  ];
+  return s;
+}
+let S = null, isSample = false;
+
+const HAS_CLAUDE = !!(window.claude && window.claude.use);
+/* ---------- Storage: Claude account (db) with browser fallback ---------- */
+const LS_KEY = "meinDepot.v1";
+const store = {mode:"loading", ref:null, saving:false, pending:false, timer:null};
+function lsGet(){try{const r=localStorage.getItem(LS_KEY);return r?JSON.parse(r):null}catch(e){return null}}
+function lsSet(st){try{localStorage.setItem(LS_KEY, JSON.stringify(st))}catch(e){}}
+function setChip(){
+  const c=$("#storeChip"); if(!c) return;
+  const m={loading:["","Lade Daten …"],db:["ok","Gespeichert in deinem Claude-Konto (privat)"],server:["ok","Gespeichert auf deinem Home Assistant"],local:["warn","Nur in diesem Browser gespeichert"],sample:["warn","Beispieldaten (nicht gespeichert)"]};
+  const k = isSample ? "sample" : store.mode;
+  const [cls,txt]=m[k]||m.loading;
+  c.innerHTML=`<span class="dot ${cls}"></span><span>${esc(txt)}</span>`;
+}
+function scheduleSave(){
+  if(isSample) return;
+  lsSet(S);
+  if(store.mode!=="db"&&store.mode!=="server") return;
+  clearTimeout(store.timer);
+  store.timer = setTimeout(flushSave, 700);
+}
+async function flushSave(){
+  if(store.saving){store.pending=true;return}
+  store.saving=true;
+  try{
+    const json = JSON.stringify(S);
+    if(json.length > 240000) toast("Achtung: Die Datenmenge nähert sich dem Speicherlimit.");
+    if(store.mode==="server"){ const r=await fetch("api/state",{method:"PUT",headers:{"Content-Type":"application/json"},body:json}); if(!r.ok) throw new Error("HTTP "+r.status); }
+    else await store.ref.set({json, updatedAt:new Date().toISOString()});
+  }catch(e){ console.error(e); toast("Speichern im Konto fehlgeschlagen, Daten liegen im Browser."); }
+  store.saving=false;
+  if(store.pending){store.pending=false;flushSave()}
+}
+function loadInitial(){
+  const local = lsGet();
+  if(local && local.tx){S=normalize(local);isSample=false}else{S=sampleState();isSample=true}
+  render();
+}
+function normalize(st){const s=Object.assign(emptyState(),st);s.settings=Object.assign(defaultSettings(),st.settings||{});s.sec=s.sec||{};s.tx=s.tx||[];return s}
+async function connectStore(){
+  let db=null,user=null,id=null;
+  if(!HAS_CLAUDE){ // standalone (Home Assistant add-on): server keeps the data
+    try{ const r=await fetch("api/state",{cache:"no-store"}); if(r.ok){ const remote=await r.json(); store.mode="server";
+      if(remote&&remote.tx){S=normalize(remote);isSample=false;lsSet(S)} else if(!isSample){flushSave()}
+      setChip(); render(); autoQuotes(); return; } }catch(e){}
+  }
+  try{ if(window.claude && window.claude.use){ [db,user] = await Promise.all([window.claude.use("db"),window.claude.use("user")]); id = user ? await user.id() : null; } }catch(e){}
+  if(!db || !id){store.mode="local";setChip();return}
+  store.ref = db.doc("data/users/"+id+"/depot");
+  store.mode="db"; setChip();
+  let first=true;
+  const timer=setTimeout(()=>{ if(first) toast("Konto-Speicher antwortet noch nicht, arbeite mit Browserdaten."); },10000);
+  store.ref.onSnapshot(snap=>{
+    if(snap.metadata && snap.metadata.hasPendingWrites) return;
+    if(snap.exists){
+      try{
+        const remote = JSON.parse(snap.data().json||"null");
+        if(remote && remote.tx){
+          const cur = JSON.stringify(S);
+          if(isSample || JSON.stringify(remote)!==cur){ S=normalize(remote); isSample=false; lsSet(S); render(); }
+        }
+      }catch(e){console.error(e)}
+    } else if(first && !isSample){ flushSave(); }
+    if(first && snap.metadata && !snap.metadata.fromCache){first=false;clearTimeout(timer)}
+  }, err=>{ console.error(err); store.mode="local"; setChip(); clearTimeout(timer); });
+}
+/* mutate: changes user data. Leaving sample mode drops the example rows. */
+function mutate(fn, {keepSample=false}={}){
+  if(isSample && !keepSample){ S = emptyState(S.settings); isSample=false; toast("Beispieldaten entfernt, deine Daten werden gespeichert."); }
+  fn(S); scheduleSave(); render();
+}
+
+/* ---------- Live quotes (only with the Home Assistant add-on server) ---------- */
+let quoteBusy=false;
+async function fetchQuotes(manual){
+  if(store.mode!=="server"||quoteBusy) return; const isins=compute().pos.map(p=>p.isin); if(!isins.length) return;
+  quoteBusy=true; render(); let ok=0, fail=[]; const res={};
+  for(const isin of isins){ try{ const r=await fetch("api/quote?isin="+encodeURIComponent(isin)); const j=await r.json(); if(r.ok&&j.price>0) {res[isin]=j;ok++} else fail.push(secOf(isin).name) }catch(e){fail.push(secOf(isin).name)} }
+  quoteBusy=false;
+  mutate(st=>{ for(const [isin,q] of Object.entries(res)){ const sec=st.sec[isin]||(st.sec[isin]={name:isin,kind:guessKind("",isin)});
+    (q.hist||[]).forEach(x=>addHist(sec,x.d,x.p)); sec.price=q.price; sec.priceDate=q.date; sec.symbol=q.symbol; } if(ok) st.lastQuotes=todayISO(); },{keepSample:true});
+  if(manual||fail.length) toast(`${ok} Kurse aktualisiert${fail.length?`, keine Kurse für: ${fail.slice(0,3).join(", ")}${fail.length>3?" …":""}`:""}.`);
+}
+function autoQuotes(){ if(store.mode==="server" && !isSample && S.lastQuotes!==todayISO()) fetchQuotes(false); }
+/* ---------- Calculations ---------- */
+function secOf(isin){return S.sec[isin]||{name:isin,kind:"aktie"}}
+function compute(){
+  const tx=[...S.tx].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.type==="buy"?-1:1));
+  const lots={}, realized=[], divs=[], invested=[], lastPrice={}; let net=0;
+  for(const t of tx){
+    if(t.type==="buy"){
+      (lots[t.isin]=lots[t.isin]||[]).push({qty:t.qty, cps:(t.qty*t.price+(t.fees||0))/t.qty});
+      lastPrice[t.isin]=t.price; net += t.qty*t.price+(t.fees||0); invested.push({date:t.date,v:net});
+    } else if(t.type==="sell"){
+      let left=t.qty, cost=0; const L=lots[t.isin]||[];
+      while(left>1e-9 && L.length){const l=L[0];const take=Math.min(l.qty,left);cost+=take*l.cps;l.qty-=take;left-=take;if(l.qty<=1e-9)L.shift()}
+      const proceeds=t.qty*t.price-(t.fees||0);
+      realized.push({date:t.date,isin:t.isin,gain:proceeds-cost,proceeds,cost,tax:t.tax||0,unmatched:left>1e-9});
+      lastPrice[t.isin]=t.price; net -= cost; invested.push({date:t.date,v:net});
+    } else if(t.type==="div"){
+      divs.push({date:t.date,isin:t.isin,amount:t.amount||0,tax:t.tax||0});
+    }
+  }
+  const pos=[];
+  for(const isin in lots){
+    const q=lots[isin].reduce((a,l)=>a+l.qty,0); if(q<1e-9) continue;
+    const cost=lots[isin].reduce((a,l)=>a+l.qty*l.cps,0);
+    const sec=secOf(isin); const price = sec.price ?? lastPrice[isin] ?? 0;
+    const value=q*price;
+    pos.push({isin,name:sec.name,kind:sec.kind,qty:q,cost,avg:cost/q,price,priceDate:sec.priceDate,value,gain:value-cost,gainPct:cost?(value-cost)/cost:0});
+  }
+  pos.sort((a,b)=>b.value-a.value);
+  const tot={value:0,cost:0}; pos.forEach(p=>{tot.value+=p.value;tot.cost+=p.cost}); tot.gain=tot.value-tot.cost; tot.gainPct=tot.cost?tot.gain/tot.cost:0;
+  return {pos,tot,realized,divs,invested};
+}
+function taxRate(kist){const k=kist/100;const abg=1/(4+k);return {abg, total:abg*(1+0.055+k)}}
+function taxYear(C, year){
+  const y=String(year), st=S.settings;
+  let aktG=0,aktL=0,sonst=0,withheld=0,divBrutto=0,real=0;
+  for(const r of C.realized){ if(!r.date.startsWith(y)) continue; real+=r.gain; withheld+=r.tax;
+    const k=KINDS[secOf(r.isin).kind]||KINDS.aktie;
+    if(k.topf==="aktien"){ r.gain>=0?aktG+=r.gain:aktL+=-r.gain } else sonst += r.gain*(1-k.tf);
+  }
+  for(const d of C.divs){ if(!d.date.startsWith(y)) continue; withheld+=d.tax; divBrutto+=d.amount;
+    const k=KINDS[secOf(d.isin).kind]||KINDS.aktie; sonst += d.amount*(1-k.tf); }
+  const aktNet = aktG - aktL - (+st.vortragAktien||0);
+  const sonstNet = sonst - (+st.vortragSonst||0);
+  let base = Math.max(aktNet,0) + sonstNet;
+  const carryAkt = aktNet<0 ? -aktNet : 0;
+  const carrySonst = base<0 ? -base : 0;
+  base=Math.max(base,0);
+  const ext=(+st.fbExternYear===+year)?(+st.fbExtern||0):0;
+  const fb=Math.max(0,(+st.freibetrag||0)-ext), fbUsed=Math.min(fb,base), taxable=base-fbUsed;
+  const r=taxRate(+st.kist||0);
+  return {aktG,aktL,aktNet,sonst,sonstNet,base,fb,fbUsed,fbLeft:fb-fbUsed,taxable,rate:r.total,tax:taxable*r.total,withheld,divBrutto,real,carryAkt,carrySonst};
+}
+
+/* ---------- Charts (inline SVG) ---------- */
+const SERIES = ["--s1","--s2","--s3","--s4","--s5","--s6","--s7"];
+function niceMax(v){if(v<=0)return 1;const p=Math.pow(10,Math.floor(Math.log10(v)));const n=v/p;return (n<=1?1:n<=2?2:n<=2.5?2.5:n<=5?5:10)*p}
+function donut(items){
+  const total=items.reduce((a,i)=>a+i.v,0); if(total<=0) return `<div class="empty">Noch keine Positionen.</div>`;
+  const R=90,r=60,cx=100,cy=100; let a0=-Math.PI/2; let paths="";
+  items.forEach((it,i)=>{
+    const frac=it.v/total; const a1=a0+frac*Math.PI*2;
+    const large=(a1-a0)>Math.PI?1:0;
+    const p=(ang,rad)=>[cx+rad*Math.cos(ang),cy+rad*Math.sin(ang)].map(n=>n.toFixed(2)).join(" ");
+    const d = frac>=0.9999 ? `M ${cx} ${cy-R} A ${R} ${R} 0 1 1 ${cx-0.01} ${cy-R} L ${cx-0.01} ${cy-r} A ${r} ${r} 0 1 0 ${cx} ${cy-r} Z`
+      : `M ${p(a0,R)} A ${R} ${R} 0 ${large} 1 ${p(a1,R)} L ${p(a1,r)} A ${r} ${r} 0 ${large} 0 ${p(a0,r)} Z`;
+    paths+=`<path d="${d}" fill="var(${it.c})" fill-opacity="${it.o??1}" stroke="var(--surface)" stroke-width="2" data-tip="${esc(it.n)}\n${esc(eur(it.v))} · ${esc(fmtP.format(frac))}"/>`;
+    a0=a1;
+  });
+  return `<svg viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Aufteilung nach Wert">${paths}
+    <text x="100" y="96" text-anchor="middle" style="font-size:11px">Depotwert</text>
+    <text x="100" y="114" text-anchor="middle" style="font-size:14px;font-weight:700;fill:var(--fg)">${esc(fmtE0.format(total))}</text></svg>`;
+}
+function barChart(data, {h=200}={}){
+  if(!data.some(d=>d.v>0)) return `<div class="empty">Keine Dividenden in diesem Zeitraum.</div>`;
+  const W=560,H=h,pl=48,pr=8,pt=10,pb=26; const max=niceMax(Math.max(...data.map(d=>d.v),0));
+  const iw=W-pl-pr, ih=H-pt-pb, bw=iw/data.length; let g="";
+  for(let i=0;i<=4;i++){const v=max*i/4,y=pt+ih-ih*i/4;g+=`<line x1="${pl}" x2="${W-pr}" y1="${y}" y2="${y}" stroke="${i?"var(--grid)":"var(--axis)"}" stroke-width="1"/><text x="${pl-6}" y="${y+4}" text-anchor="end">${esc(fmtE0.format(v))}</text>`}
+  data.forEach((d,i)=>{const bh=max?ih*d.v/max:0;const x=pl+i*bw+bw*0.18,w=bw*0.64,y=pt+ih-bh;
+    if(bh>0){const rr=Math.min(4,bh,w/2);g+=`<path d="M${x} ${pt+ih} V${y+rr} Q${x} ${y} ${x+rr} ${y} H${x+w-rr} Q${x+w} ${y} ${x+w} ${y+rr} V${pt+ih} Z" fill="var(--s1)"/>`}
+    g+=`<rect x="${pl+i*bw}" y="${pt}" width="${bw}" height="${ih}" fill="transparent" data-tip="${esc(d.l)}\n${esc(eur(d.v))}"/>`;
+    if(data.length<=12||i%2===0) g+=`<text x="${pl+i*bw+bw/2}" y="${H-8}" text-anchor="middle">${esc(d.s)}</text>`});
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Balkendiagramm">${g}</svg>`;
+}
+function lineChart(pts){
+  if(pts.length<2) return `<div class="empty">Zu wenige Käufe für einen Verlauf.</div>`;
+  const W=560,H=200,pl=56,pr=10,pt=10,pb=26;
+  const t0=new Date(pts[0].date).getTime(), t1=Math.max(new Date(pts.at(-1).date).getTime(),Date.now());
+  const max=niceMax(Math.max(...pts.map(p=>p.v)));
+  const X=t=>pl+(W-pl-pr)*(t-t0)/((t1-t0)||1), Y=v=>pt+(H-pt-pb)*(1-v/max);
+  let g="";
+  for(let i=0;i<=4;i++){const v=max*i/4;g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="${i?"var(--grid)":"var(--axis)"}"/><text x="${pl-6}" y="${Y(v)+4}" text-anchor="end">${esc(fmtE0.format(v))}</text>`}
+  const y0=new Date(t0).getFullYear(), y1=new Date(t1).getFullYear();
+  for(let y=y0+1;y<=y1;y++){const x=X(new Date(y,0,1).getTime());g+=`<text x="${x}" y="${H-8}" text-anchor="middle">${y}</text><line x1="${x}" x2="${x}" y1="${pt}" y2="${H-pb}" stroke="var(--grid)"/>`}
+  let d=`M${X(t0)} ${Y(pts[0].v)}`; pts.forEach((p,i)=>{if(i){d+=` H${X(new Date(p.date).getTime())} V${Y(p.v)}`}}); d+=` H${X(t1)}`;
+  g+=`<path d="${d} V${Y(0)} H${X(t0)} Z" fill="var(--accent)" opacity=".12"/><path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
+  const last=pts.at(-1); g+=`<circle cx="${X(t1)}" cy="${Y(last.v)}" r="4" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/>`;
+  pts.forEach((p,i)=>{const xa=X(new Date(p.date).getTime()), xb=i<pts.length-1?X(new Date(pts[i+1].date).getTime()):X(t1);g+=`<rect x="${xa}" y="${pt}" width="${Math.max(xb-xa,2)}" height="${H-pt-pb}" fill="transparent" data-tip="ab ${esc(fmtDate(p.date))}\nInvestiert: ${esc(eur(p.v))}"/>`});
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Investiertes Kapital">${g}</svg>`;
+}
+/* Allocation by group: each group in its own hue, positions as lighter steps of it. */
+function allocItems(pos){
+  const items=[]; const OP=[1,.78,.6,.45];
+  for(const g of GROUPS){ const gp=pos.filter(g.test);
+    gp.slice(0,3).forEach((p,i)=>items.push({n:p.name,v:p.value,c:g.c,o:OP[i],g:g.title}));
+    const rest=gp.slice(3); const rv=rest.reduce((a,p)=>a+p.value,0); if(rv>0) items.push({n:`${rest.length} weitere ${g.title}`,v:rv,c:g.c,o:OP[3],g:g.title}); }
+  return items;
+}
+function monthly(divs, months=12){
+  const now=new Date(); const out=[];
+  for(let i=months-1;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1);const key=d.toISOString().slice(0,7);
+    const k=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+    out.push({k,v:0,s:d.toLocaleDateString("de-DE",{month:"short"}).replace(".",""),l:d.toLocaleDateString("de-DE",{month:"long",year:"numeric"})})}
+  divs.forEach(d=>{const o=out.find(o=>o.k===d.date.slice(0,7));if(o)o.v+=d.amount});
+  return out;
+}
+
+/* ---------- Groups: single stocks vs. ETFs/funds ---------- */
+const GROUPS=[{key:"aktien",title:"Aktien",c:"--s2",test:p=>p.kind==="aktie"},{key:"etf",title:"ETFs & Fonds",c:"--s1",test:p=>p.kind!=="aktie"}];
+function groups(C){return GROUPS.map(g=>{const items=C.pos.filter(g.test);const value=items.reduce((a,p)=>a+p.value,0),cost=items.reduce((a,p)=>a+p.cost,0);
+  return {...g,items,value,cost,gain:value-cost,gainPct:cost?(value-cost)/cost:0,share:C.tot.value?value/C.tot.value:0}})}
+const grpHead=(g,extra="")=>`<span class="grp-h"><span class="grp-dot" style="background:var(${g.c})"></span>${esc(g.title)} <span class="tag">${g.items.length}</span>${extra}</span>`;
+
+/* ---------- Views ---------- */
+const VIEWS = ["uebersicht","positionen","transaktionen","dividenden","steuern","analyse","import","einstellungen"];
+let view = "uebersicht", editId=null, importCtx=null;
+function currentView(){const h=location.hash.slice(1);return VIEWS.includes(h)?h:"uebersicht"}
+
+function sampleBanner(){return isSample?`<div class="banner"><p><strong>Das sind Beispieldaten.</strong> So sieht dein Depot aus, sobald Daten drin sind. Wenn du deine erste Transaktion einträgst oder einen ING-Export importierst, werden die Beispiele automatisch entfernt.</p><button class="primary" data-act="clear-sample">Mit leerem Depot starten</button></div>`:""}
+
+function vOverview(C){
+  const y=new Date().getFullYear(); const T=taxYear(C,y);
+  const divY=C.divs.filter(d=>d.date.startsWith(String(y))).reduce((a,d)=>a+d.amount,0);
+  const top=C.pos;
+  const fbPct=T.fb?T.fbUsed/T.fb:0;
+  return `${sampleBanner()}
+  <section class="tiles" aria-label="Kennzahlen">
+    <div class="tile hero"><span class="lbl">Depotwert</span><span class="val">${eur(C.tot.value)}</span><span class="sub">${C.pos.length} Positionen</span></div>
+    <div class="tile"><span class="lbl">Gewinn / Verlust gesamt</span><span class="val ${C.tot.gain>=0?"up-t":"down-t"}">${eurS(C.tot.gain)}</span><span class="sub">${pill(C.tot.gainPct,pct(C.tot.gainPct))} auf ${eur(C.tot.cost)} investiert</span></div>
+    <div class="tile"><span class="lbl">Dividenden ${y}</span><span class="val">${eur(divY)}</span><span class="sub">brutto, vor Steuern</span></div>
+    <div class="tile"><span class="lbl">Realisiert ${y}</span><span class="val ${T.real>=0?"up-t":"down-t"}">${eurS(T.real)}</span><span class="sub">aus Verkäufen</span></div>
+    <div class="tile"><span class="lbl">Freibetrag übrig ${y}</span><span class="val">${eur(T.fbLeft)}</span><span class="sub"><span class="meter" style="display:block;margin-top:4px" aria-hidden="true"><span style="width:${(fbPct*100).toFixed(1)}%"></span></span>${fmtP.format(fbPct)} von ${eur(T.fb)} genutzt</span></div>
+  </section>
+  <section class="card"><h2>Aktien und ETFs <small>Anteil am Depotwert</small></h2>
+    ${C.pos.length?`<div class="split" role="img" aria-label="Aufteilung Aktien und ETFs">${groups(C).filter(g=>g.value>0).map(g=>`<span style="width:${(g.share*100).toFixed(2)}%;background:var(${g.c})" data-tip="${esc(g.title)}\n${esc(eur(g.value))} · ${esc(fmtP.format(g.share))}"></span>`).join("")}</div>
+    <div class="split-cols">${groups(C).map(g=>`<div class="split-col" style="border-left-color:var(${g.c})">${grpHead(g)}<span class="big">${eur(g.value)}</span><span class="small muted">${fmtP.format(g.share)} vom Depot · ${eur(g.cost)} investiert</span><span><span class="${g.gain>=0?"up-t":"down-t"}" style="font-weight:600">${eurS(g.gain)}</span> ${pill(g.gainPct,pct(g.gainPct))}</span></div>`).join("")}</div>`:`<div class="empty">Noch keine Positionen.</div>`}
+  </section>
+  <div class="grid2">
+    <section class="card"><h2>Aufteilung <small>nach aktuellem Wert</small></h2>
+      <div class="donut-row">${donut(allocItems(C.pos))}
+        <div style="display:grid;gap:12px;width:100%">${groups(C).filter(g=>g.items.length).map(g=>`<div class="legend-g">${grpHead(g,` <span class="small muted" style="margin-left:auto">${esc(fmtP.format(g.share))}</span>`)}<ul class="legend" style="margin-top:6px">${allocItems(C.pos).filter(i=>i.g===g.title).map(i=>`<li><span class="sw" style="background:var(${i.c});opacity:${i.o}"></span><span class="n" title="${esc(i.n)}">${esc(i.n)}</span><span class="muted num">${C.tot.value?fmtP.format(i.v/C.tot.value):""}</span><span class="num">${esc(fmtE0.format(i.v))}</span></li>`).join("")}</ul></div>`).join("")}</div>
+      </div></section>
+    <section class="card"><h2>Dividenden <small>letzte 12 Monate, brutto</small></h2>${barChart(monthly(C.divs))}</section>
+  </div>
+  <div class="grid2">
+  <section class="card"><h2>Gewinner und Verlierer <small>nach Gruppe · <a href="#positionen">Alle Positionen</a></small></h2>
+    ${top.length?`<div class="tbl-wrap"><table><thead><tr><th>Wertpapier</th><th class="r">Wert</th><th class="r">Gewinn/Verlust</th><th class="r">%</th></tr></thead><tbody>
+    ${groups(C).filter(g=>g.items.length).map(g=>`<tr class="grp"><td colspan="4">${grpHead(g)}</td></tr>`+[...g.items].sort((a,b)=>b.gainPct-a.gainPct).map(p=>`<tr><td><span class="nm">${esc(p.name)}</span></td><td class="r">${eur(p.value)}</td><td class="r ${p.gain>=0?"up-t":"down-t"}">${eurS(p.gain)}</td><td class="r">${pill(p.gainPct,pct(p.gainPct))}</td></tr>`).join("")).join("")}
+    </tbody></table></div>`:`<div class="empty">Noch keine Positionen. Trage einen Kauf unter <a href="#transaktionen">Transaktionen</a> ein oder importiere einen <a href="#import">ING-Export</a>.</div>`}
+  </section>
+  <section class="card"><h2>Investiertes Kapital <small>Einstandswerte im Zeitverlauf</small></h2>${lineChart(C.invested)}</section></div>`;
+}
+
+function vPositions(C){
+  const G=groups(C);
+  const row=p=>`<tr><td><span class="nm">${esc(p.name)}</span><span class="isin">${esc(p.isin)}</span></td>
+    <td><select data-kind="${esc(p.isin)}" aria-label="Art von ${esc(p.name)}">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${p.kind===k?"selected":""}>${esc(v.label)}</option>`).join("")}</select></td>
+    <td class="r">${fmtN.format(p.qty)}</td><td class="r">${eur(p.avg)}</td>
+    <td class="r"><input class="price num" inputmode="decimal" data-price="${esc(p.isin)}" value="${esc(p.price.toFixed(p.price<10?4:2).replace(/0+$/,"").replace(/\.$/,"").replace(".",","))}" aria-label="Kurs von ${esc(p.name)}"><div class="isin">${p.priceDate?"Stand "+esc(fmtDate(p.priceDate)):""}</div></td>
+    <td class="r">${eur(p.value)}</td><td class="r"><div class="${p.gain>=0?"up-t":"down-t"}">${eurS(p.gain)}</div>${pill(p.gainPct,pct(p.gainPct))}</td>
+    <td class="r">${C.tot.value?fmtP.format(p.value/C.tot.value):""}</td></tr>`;
+  const card=g=>`<section class="card"><h2>${grpHead(g)}<small>${eur(g.value)} · ${fmtP.format(g.share)} vom Depot</small></h2>
+  ${g.items.length?`<div class="tbl-wrap"><table><thead><tr><th>Wertpapier</th><th>Art</th><th class="r">Stück</th><th class="r">Ø Einstand</th><th class="r">Aktueller Kurs</th><th class="r">Wert</th><th class="r">Gewinn/Verlust</th><th class="r">Anteil Depot</th></tr></thead><tbody>
+  ${g.items.map(row).join("")}
+  </tbody><tfoot><tr><td colspan="5">Summe ${esc(g.title)}</td><td class="r">${eur(g.value)}</td><td class="r"><div class="${g.gain>=0?"up-t":"down-t"}">${eurS(g.gain)}</div>${pill(g.gainPct,pct(g.gainPct))}</td><td class="r">${fmtP.format(g.share)}</td></tr></tfoot></table></div>`
+  :`<div class="empty">Keine ${esc(g.title)} im Depot.</div>`}</section>`;
+  return `${sampleBanner()}
+  <section class="card"><h2>Positionen gesamt ${store.mode==="server"?`<button class="primary" data-act="quotes" ${quoteBusy?"disabled":""}>${quoteBusy?"Kurse werden abgerufen …":"Kurse live abrufen"}</button>`:`<small>Kurse trägst du in den Tabellen ein oder holst sie per ING-Depotexport</small>`}</h2>
+    <div class="split-cols">
+      <div class="split-col" style="border-left-color:var(--accent)"><span class="small muted">Depotwert</span><span class="big">${eur(C.tot.value)}</span><span><span class="${C.tot.gain>=0?"up-t":"down-t"}" style="font-weight:600">${eurS(C.tot.gain)}</span> ${pill(C.tot.gainPct,pct(C.tot.gainPct))}</span></div>
+      ${G.map(g=>`<div class="split-col" style="border-left-color:var(${g.c})">${grpHead(g)}<span class="big">${eur(g.value)}</span><span class="small muted">${fmtP.format(g.share)} vom Depot</span></div>`).join("")}
+    </div>
+    <p class="note" style="margin-top:10px">Die Zuordnung kommt aus der Spalte „Art“. Stellst du dort ein Wertpapier um, wandert es in die andere Gruppe.</p>
+  </section>
+  ${G.map(card).join("")}
+  <section class="card"><h2>Kurse auf einmal aktualisieren</h2>
+    <p class="note">Eine Zeile pro Wertpapier im Format <code>ISIN;Kurs</code>, zum Beispiel <code>IE00B4L5Y983;108,40</code>. Am einfachsten geht es mit dem Depotbestand-Export der ING unter <a href="#import">ING-Import</a>, der die aktuellen Kurse mitbringt.</p>
+    <textarea id="bulkPrices" placeholder="IE00B4L5Y983;108,40"></textarea>
+    <div class="row" style="margin-top:8px"><button class="primary" data-act="bulk-prices">Kurse übernehmen</button></div>
+  </section>`;
+}
+
+function txForm(){
+  const t = editId ? S.tx.find(x=>x.id===editId) : null;
+  const known = Object.entries(S.sec).map(([i,s])=>`<option value="${esc(i)}">${esc(s.name)}</option>`).join("");
+  const n = v => v ? String(v).replace(".",",") : "";
+  return `<section class="card"><h2>${t?"Transaktion bearbeiten":"Neue Transaktion"}</h2>
+  <form id="txForm" class="form" autocomplete="off">
+    <label>Art<select id="f_type">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}" ${t&&t.type===k?"selected":""}>${v}</option>`).join("")}</select></label>
+    <label>Datum<input id="f_date" type="date" required value="${esc(t?t.date:todayISO())}"></label>
+    <label>ISIN<input id="f_isin" list="isinList" required pattern="[A-Za-z]{2}[A-Za-z0-9]{9}[0-9]" placeholder="DE0007236101" value="${esc(t?t.isin:"")}"><datalist id="isinList">${known}</datalist></label>
+    <label class="wide">Name<input id="f_name" placeholder="z. B. Siemens AG" value="${esc(t?t.name:"")}"></label>
+    <label data-for="trade">Stück<input id="f_qty" inputmode="decimal" placeholder="10" value="${esc(t?n(t.qty):"")}"></label>
+    <label data-for="trade">Kurs je Stück (€)<input id="f_price" inputmode="decimal" placeholder="214,50" value="${esc(t?n(t.price):"")}"></label>
+    <label data-for="trade">Gebühren (€)<input id="f_fees" inputmode="decimal" placeholder="4,90" value="${esc(t?n(t.fees):"")}"></label>
+    <label data-for="div">Betrag brutto (€)<input id="f_amount" inputmode="decimal" placeholder="104,00" value="${esc(t?n(t.amount):"")}"></label>
+    <label data-for="tax">Einbehaltene Steuer (€)<input id="f_tax" inputmode="decimal" placeholder="0,00" value="${esc(t?n(t.tax):"")}"></label>
+    <div class="row"><button class="primary" type="submit">${t?"Änderung speichern":"Hinzufügen"}</button>${t?`<button type="button" data-act="cancel-edit">Abbrechen</button>`:""}</div>
+  </form></section>`;
+}
+let txFilter="";
+function vTransactions(){
+  const list=[...S.tx].sort((a,b)=>a.date<b.date?1:-1).filter(t=>!txFilter||(`${t.name} ${t.isin} ${TYPES[t.type]}`).toLowerCase().includes(txFilter.toLowerCase()));
+  return `${sampleBanner()}${txForm()}
+  <section class="card"><h2>Alle Transaktionen <small>${S.tx.length} Einträge</small></h2>
+  <div class="row" style="margin-bottom:10px"><input id="txFilter" type="search" placeholder="Suchen nach Name, ISIN, Art" value="${esc(txFilter)}" style="flex:1;min-width:180px" aria-label="Transaktionen durchsuchen"></div>
+  ${list.length?`<div class="tbl-wrap"><table><thead><tr><th>Datum</th><th>Art</th><th>Wertpapier</th><th class="r">Stück</th><th class="r">Kurs</th><th class="r">Gebühren</th><th class="r">Betrag</th><th class="r">Steuer</th><th></th></tr></thead><tbody>
+  ${list.map(t=>{const amt=t.type==="div"?t.amount:t.qty*t.price+(t.type==="buy"?1:-1)*(t.fees||0);
+    return `<tr><td>${esc(fmtDate(t.date))}</td><td><span class="tag">${esc(TYPES[t.type])}</span></td><td><span class="nm">${esc(t.name||secOf(t.isin).name)}</span><span class="isin">${esc(t.isin)}${t.src?" · "+esc(t.src):""}</span></td>
+    <td class="r">${t.type==="div"?"":fmtN.format(t.qty)}</td><td class="r">${t.type==="div"?"":eur(t.price)}</td><td class="r">${t.fees?eur(t.fees):""}</td><td class="r">${eur(amt)}</td><td class="r">${t.tax?eur(t.tax):""}</td>
+    <td class="r"><button class="ghost" data-act="edit" data-id="${esc(t.id)}">Bearbeiten</button><button class="ghost danger" data-act="del" data-id="${esc(t.id)}">Löschen</button></td></tr>`}).join("")}
+  </tbody></table></div>`:`<div class="empty">Keine Transaktionen gefunden.</div>`}</section>`;
+}
+
+function vDividends(C){
+  const byYear={}; C.divs.forEach(d=>{const y=d.date.slice(0,4);(byYear[y]=byYear[y]||{b:0,t:0});byYear[y].b+=d.amount;byYear[y].t+=d.tax});
+  const bySec={}; C.divs.forEach(d=>{bySec[d.isin]=(bySec[d.isin]||0)+d.amount});
+  const years=Object.keys(byYear).sort();
+  return `${sampleBanner()}<div class="grid2">
+  <section class="card"><h2>Dividenden pro Monat <small>letzte 24 Monate, brutto</small></h2>${barChart(monthly(C.divs,24))}</section>
+  <section class="card"><h2>Pro Jahr</h2>${years.length?`<div class="tbl-wrap"><table><thead><tr><th>Jahr</th><th class="r">Brutto</th><th class="r">Steuer einbehalten</th><th class="r">Netto</th></tr></thead><tbody>
+    ${years.reverse().map(y=>`<tr><td>${y}</td><td class="r">${eur(byYear[y].b)}</td><td class="r">${eur(byYear[y].t)}</td><td class="r">${eur(byYear[y].b-byYear[y].t)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">Noch keine Dividenden erfasst.</div>`}
+  <h2 style="margin-top:16px">Pro Wertpapier <small>gesamt</small></h2>
+  ${Object.keys(bySec).length?`<ul class="legend">${Object.entries(bySec).sort((a,b)=>b[1]-a[1]).map(([i,v])=>{const p=C.pos.find(p=>p.isin===i);const yld=p&&p.value?` · ${fmtP.format(v/p.value)} vom Wert`:"";return `<li><span></span><span class="n">${esc(secOf(i).name)}</span><span class="muted small">${esc(yld)}</span><span class="num">${eur(v)}</span></li>`}).join("")}</ul>`:""}
+  </section></div>
+  <section class="card"><h2>Dividenden-Buchungen</h2>${C.divs.length?`<div class="tbl-wrap"><table><thead><tr><th>Datum</th><th>Wertpapier</th><th class="r">Brutto</th><th class="r">Steuer</th><th class="r">Netto</th></tr></thead><tbody>
+  ${[...C.divs].reverse().map(d=>`<tr><td>${esc(fmtDate(d.date))}</td><td><span class="nm">${esc(secOf(d.isin).name)}</span></td><td class="r">${eur(d.amount)}</td><td class="r">${eur(d.tax)}</td><td class="r">${eur(d.amount-d.tax)}</td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">Trag eine Dividende unter <a href="#transaktionen">Transaktionen</a> mit der Art „Dividende“ ein.</div>`}</section>`;
+}
+
+let taxYearSel = new Date().getFullYear();
+function vTaxes(C){
+  const years=new Set([new Date().getFullYear()]); S.tx.forEach(t=>years.add(+t.date.slice(0,4)));
+  const T=taxYear(C,taxYearSel); const st=S.settings;
+  const row=(l,v,cls="")=>`<span class="${cls}">${l}</span><span class="r num ${cls}">${v}</span>`;
+  return `${sampleBanner()}
+  <section class="card"><h2>Steuerjahr <select id="taxYear" aria-label="Steuerjahr">${[...years].sort((a,b)=>b-a).map(y=>`<option ${y===taxYearSel?"selected":""}>${y}</option>`).join("")}</select></h2>
+  <div class="tiles">
+    <div class="tile"><span class="lbl">Steuerpflichtige Erträge</span><span class="val">${eur(T.base)}</span><span class="sub">nach Verlustverrechnung und Teilfreistellung</span></div>
+    <div class="tile"><span class="lbl">Sparerpauschbetrag übrig</span><span class="val">${eur(T.fbLeft)}</span><span class="sub"><span class="meter" style="display:block;margin-top:4px" aria-hidden="true"><span style="width:${T.fb?(T.fbUsed/T.fb*100).toFixed(1):0}%"></span></span>${eur(T.fbUsed)} von ${eur(T.fb)} genutzt</span></div>
+    <div class="tile"><span class="lbl">Geschätzte Steuer</span><span class="val">${eur(T.tax)}</span><span class="sub">${fmtP.format(T.rate)} auf ${eur(T.taxable)}</span></div>
+    <div class="tile"><span class="lbl">Von der Bank einbehalten</span><span class="val">${eur(T.withheld)}</span><span class="sub">laut erfassten Buchungen</span></div>
+  </div></section>
+  <div class="grid2">
+  <section class="card"><h2>So wird gerechnet</h2><div class="taxgrid">
+    ${row("Aktiengewinne",eur(T.aktG))}${row("Aktienverluste","− "+eur(T.aktL))}
+    ${st.vortragAktien?row("Verlustvortrag Aktien","− "+eur(+st.vortragAktien)):""}
+    ${row("Ergebnis Aktientopf",eurS(T.aktNet),"tot")}
+    ${row("Dividenden und sonstige Gewinne/Verluste",eurS(T.sonst))}
+    ${st.vortragSonst?row("Verlustvortrag sonstige","− "+eur(+st.vortragSonst)):""}
+    ${row("Steuerpflichtig vor Freibetrag",eur(T.base),"tot")}
+    ${row("Sparerpauschbetrag","− "+eur(T.fbUsed))}
+    ${row("Zu versteuern",eur(T.taxable),"tot")}
+    ${row(`Steuersatz (${st.kist?`mit ${st.kist} % Kirchensteuer`:"ohne Kirchensteuer"})`,fmtP.format(T.rate))}
+    ${row("Geschätzte Steuer",eur(T.tax),"tot")}
+  </div>
+  ${T.carryAkt||T.carrySonst?`<p class="note" style="margin-top:10px">Ins nächste Jahr vorgetragen: ${T.carryAkt?eur(T.carryAkt)+" Aktienverluste":""}${T.carryAkt&&T.carrySonst?" und ":""}${T.carrySonst?eur(T.carrySonst)+" sonstige Verluste":""}.</p>`:""}
+  </section>
+  <section class="card"><h2>Kurz erklärt</h2>
+    <p class="note"><strong>Abgeltungsteuer:</strong> 25 % auf Kapitalerträge plus 5,5 % Solidaritätszuschlag darauf, zusammen 26,375 %. Mit Kirchensteuer (8 % oder 9 %) sinkt die Abgeltungsteuer leicht, insgesamt sind es dann rund 27,8 % bzw. 28,0 %.</p>
+    <p class="note"><strong>Sparerpauschbetrag:</strong> 1.000 € pro Jahr für Alleinstehende, 2.000 € für Verheiratete. Bis dahin bleiben Erträge steuerfrei, wenn bei der ING ein Freistellungsauftrag liegt.</p>
+    <p class="note"><strong>Verlusttöpfe:</strong> Verluste aus Aktienverkäufen dürfen nur mit Gewinnen aus Aktienverkäufen verrechnet werden. Verluste aus ETFs und Fonds gehen in den allgemeinen Topf und mindern alle Erträge.</p>
+    <p class="note"><strong>Teilfreistellung:</strong> Bei Aktien-ETFs sind 30 % der Erträge steuerfrei, bei Mischfonds 15 %. Stell die Art pro Wertpapier unter <a href="#positionen">Positionen</a> richtig ein.</p>
+    <p class="note"><strong>Grenzen dieser Schätzung:</strong> Die Vorabpauschale für thesaurierende Fonds und anrechenbare ausländische Quellensteuer sind nicht eingerechnet. Maßgeblich ist die Jahressteuerbescheinigung der ING. Das hier ist keine Steuerberatung.</p>
+  </section></div>`;
+}
+
+function vSettings(){
+  const st=S.settings;
+  return `<section class="card"><h2>Steuer-Einstellungen</h2>
+  <form id="setForm" class="form">
+    <label>Sparerpauschbetrag / Freistellungsauftrag (€)<input id="s_fb" inputmode="decimal" value="${esc(String(st.freibetrag).replace(".",","))}"></label>
+    <label>Kirchensteuer<select id="s_kist"><option value="0" ${!+st.kist?"selected":""}>keine</option><option value="8" ${+st.kist===8?"selected":""}>8 % (Bayern, Baden-Württemberg)</option><option value="9" ${+st.kist===9?"selected":""}>9 % (übrige Bundesländer)</option></select></label>
+    <label>Verlustvortrag Aktien (€)<input id="s_va" inputmode="decimal" value="${esc(String(st.vortragAktien||0).replace(".",","))}"></label>
+    <label>Verlustvortrag sonstige (€)<input id="s_vs" inputmode="decimal" value="${esc(String(st.vortragSonst||0).replace(".",","))}"></label>
+    <label>Schon genutzter Freibetrag ${new Date().getFullYear()} laut ING (€)<input id="s_ext" inputmode="decimal" value="${esc(+st.fbExternYear===new Date().getFullYear()?String(st.fbExtern||0).replace(".",","):"0")}"></label>
+    <div class="row"><button class="primary" type="submit">Speichern</button></div>
+  </form><p class="note">Den schon genutzten Freibetrag zeigt die ING im Online-Banking beim Freistellungsauftrag. Trag ihn ein, wenn nicht alle Verkäufe und Dividenden dieses Jahres in der App erfasst sind. Den Verlustvortrag findest du auf der Jahressteuerbescheinigung der ING. Er wird hier auf das jeweils gewählte Steuerjahr angerechnet.</p></section>
+  <section class="card"><h2>Sicherung</h2>
+  <p class="note">Deine Daten werden privat in deinem Claude-Konto gespeichert, sonst nur in diesem Browser. Eine Sicherungsdatei kannst du jederzeit herunterladen und später wieder einspielen.</p>
+  <div class="row"><button data-act="backup">Sicherung herunterladen</button><label class="btn" for="restoreFile" style="display:inline-block">Sicherung einspielen</label><input id="restoreFile" type="file" accept=".json,application/json" hidden></div>
+  <div class="row" style="margin-top:14px"><button class="danger" data-act="wipe">Alle Daten löschen</button><span id="wipeConfirm"></span></div>
+  </section>`;
+}
+
+/* ---------- Analyse: market trend, rule signals, depot check, Claude's view ---------- */
+const DAY=864e5;
+function histOf(p){
+  const sec=secOf(p.isin); const h=[...(sec.hist||[])];
+  if(p.price>0){const d=p.priceDate||todayISO();if(!h.length||h.at(-1).d<d)h.push({d,p:p.price})}
+  return h;
+}
+function metrics(p){
+  const h=histOf(p); if(h.length<2) return {h,ok:false};
+  const now=new Date(h.at(-1).d).getTime(), last=h.at(-1).p, span=(now-new Date(h[0].d).getTime())/DAY;
+  const at=days=>{const t=now-days*DAY;let c=null;for(const x of h){if(new Date(x.d).getTime()<=t)c=x;else break}return c?c.p:null};
+  const chg=days=>{const v=at(days);return v?last/v-1:null};
+  const sma=days=>{const t=now-days*DAY;const xs=h.filter(x=>new Date(x.d).getTime()>=t);return span>=days*0.8&&xs.length>=5?xs.reduce((a,x)=>a+x.p,0)/xs.length:null};
+  const yr=h.filter(x=>new Date(x.d).getTime()>=now-365*DAY); const high=Math.max(...yr.map(x=>x.p));
+  return {h,ok:true,span,last,c3:chg(91),c6:chg(182),c12:chg(365),sma50:sma(70),sma200:sma(280),high,dd:last/high-1};
+}
+function signalsFor(p,M,weight){
+  const out=[]; let score=0; const sec=secOf(p.isin); const target=+sec.target||0;
+  if(!M.ok||M.span<60){ out.push([0,"Zu wenig Kursverlauf für eine Trendaussage. Trag regelmäßig Kurse ein oder importiere einen Kursverlauf."]); }
+  else{
+    if(M.sma200){const d=M.last/M.sma200-1; if(d>0.02){score++;out.push([1,`Kurs liegt ${fmtP.format(d)} über dem 200-Tage-Durchschnitt (Aufwärtstrend).`])} else if(d<-0.02){score--;out.push([-1,`Kurs liegt ${fmtP.format(-d)} unter dem 200-Tage-Durchschnitt (Abwärtstrend).`])}}
+    if(M.sma50&&M.sma200){ if(M.sma50>M.sma200){score++;out.push([1,"Kurzfristiger Trend (50 Tage) liegt über dem langfristigen."])} else {score--;out.push([-1,"Kurzfristiger Trend (50 Tage) liegt unter dem langfristigen."])} }
+    if(M.c6!=null){ if(M.c6>0.10){score++;out.push([1,`Plus von ${fmtP.format(M.c6)} in 6 Monaten.`])} else if(M.c6<-0.10){score--;out.push([-1,`Minus von ${fmtP.format(-M.c6)} in 6 Monaten.`])} }
+    if(M.dd<-0.25){score--;out.push([-1,`${fmtP.format(-M.dd)} unter dem 52-Wochen-Hoch.`])}
+  }
+  let verdict = score>=2?"buy":score<=-2?"sell":"hold";
+  let rebal=null;
+  if(target){ const diff=weight-target/100;
+    if(diff>0.05){verdict="sell";rebal=-diff;out.push([-1,`Übergewichtet: ${fmtP.format(weight)} statt Ziel ${fmtP.format(target/100)}.`])}
+    else if(diff<-0.05){if(verdict!=="sell")verdict="buy";rebal=-diff;out.push([1,`Untergewichtet: ${fmtP.format(weight)} statt Ziel ${fmtP.format(target/100)}.`])} }
+  else if(weight>0.25 && p.kind==="aktie"){ if(verdict==="buy")verdict="hold"; out.push([-1,`Klumpenrisiko: Einzelaktie mit ${fmtP.format(weight)} Anteil am Depot.`]) }
+  if(!M.ok||M.span<60) verdict = rebal==null?"none":verdict;
+  return {out,score,verdict,rebal};
+}
+const VERDICT={buy:["up","Kauf erwägen"],hold:["flat","Halten"],sell:["down","Verkauf prüfen"],none:["flat","Keine Aussage"]};
+function sparkline(h){
+  const yr=h.filter(x=>new Date(x.d).getTime()>=Date.now()-400*DAY); if(yr.length<2) return `<span class="muted small">–</span>`;
+  const W=120,H=32,min=Math.min(...yr.map(x=>x.p)),max=Math.max(...yr.map(x=>x.p)),t0=new Date(yr[0].d).getTime(),t1=new Date(yr.at(-1).d).getTime();
+  const X=t=>2+(W-6)*(t-t0)/((t1-t0)||1),Y=v=>3+(H-6)*(1-(v-min)/((max-min)||1));
+  const d=yr.map((x,i)=>`${i?"L":"M"}${X(new Date(x.d).getTime()).toFixed(1)} ${Y(x.p).toFixed(1)}`).join(" ");
+  const up=yr.at(-1).p>=yr[0].p; const last=yr.at(-1);
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kursverlauf 12 Monate" data-tip="12 Monate: ${esc(eur(yr[0].p))} → ${esc(eur(last.p))}"><path d="${d}" fill="none" stroke="var(${up?"--good":"--bad"})" stroke-width="1.6" stroke-linejoin="round"/><circle cx="${X(t1)}" cy="${Y(last.p)}" r="2.5" fill="var(${up?"--good":"--bad"})"/></svg>`;
+}
+function depotHints(C){
+  const H=[]; const y=new Date().getFullYear(); const T=taxYear(C,y); const tot=C.tot.value||1;
+  const big=C.pos.find(p=>p.kind==="aktie"&&p.value/tot>0.25); if(big) H.push(["down","Klumpenrisiko",`${big.name} macht ${fmtP.format(big.value/tot)} deines Depots aus. Fällt diese eine Aktie stark, trifft das dein ganzes Depot. Viele Anleger halten Einzelaktien unter 10 bis 15 %.`]);
+  const etfShare=C.pos.filter(p=>p.kind!=="aktie").reduce((a,p)=>a+p.value,0)/tot;
+  const stocks=C.pos.filter(p=>p.kind==="aktie").length;
+  if(C.pos.length && etfShare<0.3 && stocks<8) H.push(["flat","Streuung",`Nur ${fmtP.format(etfShare)} in breit gestreuten Fonds/ETFs und ${stocks} Einzelaktien. Ein Welt-ETF als Basis senkt das Risiko einzelner Firmen.`]);
+  if(T.fbLeft>50){
+    const cands=C.pos.filter(p=>p.gain>0).map(p=>{const per=(p.price-p.avg)*(1-(KINDS[p.kind]||KINDS.aktie).tf);const real=Math.min(T.fbLeft,per*p.qty);return {p,per,real}}).filter(c=>c.per>0).sort((a,b)=>b.real-a.real);
+    if(cands.length&&cands[0].real>=20){const c=cands[0]; const n=c.real>=c.per*c.p.qty-1e-9?c.p.qty:(Number.isInteger(c.p.qty)?Math.floor(c.real/c.per):Math.floor(c.real/c.per*100)/100);
+      if(n>0) H.push(["up","Freibetrag nutzen",`Von deinem Sparerpauschbetrag ${y} sind noch ${eur(T.fbLeft)} frei. Verkaufst du bis zum 31.12. ${n>=c.p.qty?"alle":"etwa"} ${fmtN.format(n)} Stück ${c.p.name} und kaufst sie direkt wieder, realisierst du rund ${eur(n*c.per)} steuerpflichtigen Gewinn steuerfrei. Dein Einstandskurs steigt dadurch, das spart später Steuern. Kosten: zwei Ordergebühren.`]);}
+  }
+  const aktGainNet=T.aktG-T.aktL; const loser=C.pos.filter(p=>p.kind==="aktie"&&p.gain<0).sort((a,b)=>a.gain-b.gain)[0];
+  if(aktGainNet>0 && loser) H.push(["flat","Verluste verrechnen",`Du hast ${y} bereits ${eur(aktGainNet)} Aktiengewinne realisiert. ${loser.name} liegt mit ${eur(loser.gain)} im Minus. Ein Verkauf würde diesen Verlust mit den Gewinnen verrechnen und Steuern sparen, falls du die Aktie ohnehin loswerden willst.`]);
+  const deep=C.pos.filter(p=>p.gainPct<-0.5).sort((a,b)=>a.gainPct-b.gainPct);
+  if(deep.length){const loss=deep.reduce((a,p)=>a+p.gain,0); H.push(["down","Starke Verlierer prüfen",`${deep.map(p=>`${p.name} (${pct(p.gainPct)})`).join(", ")} liegen mehr als 50 % im Minus, zusammen ${eur(loss)}. Frag dich ehrlich, ob du sie heute noch kaufen würdest. Ein Verkauf bringt den Verlust ${deep.some(p=>p.kind==="aktie")?"in den Aktien-Verlusttopf, der mit künftigen Aktiengewinnen verrechnet wird":"in den Verlusttopf"} und senkt so spätere Steuern.`]);}
+  if(!H.length) H.push(["up","Alles im Rahmen","Keine auffälligen Risiken oder Steuer-Chancen gefunden."]);
+  return H;
+}
+let aiText={}, aiBusy=null, aiCtl=null;
+function vAnalysis(C){
+  const tot=C.tot.value||1;
+  const rows=C.pos.map(p=>{const M=metrics(p);const w=p.value/tot;return {p,M,w,S:signalsFor(p,M,w)}});
+  const fmtC=v=>v==null?`<span class="muted">–</span>`:`<span class="${v>=0?"up-t":"down-t"}">${pct(v)}</span>`;
+  return `${sampleBanner()}
+  <section class="card"><h2>Depot-Check <small>Risiken und Steuer-Chancen</small></h2>
+    <div style="display:grid;gap:10px">${depotHints(C).map(([t,h,txt])=>`<div style="display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start"><span class="pill ${t}">${esc(h)}</span><span class="note" style="color:var(--fg)">${esc(txt)}</span></div>`).join("")}</div>
+  </section>
+  <section class="card"><h2>Signale pro Wertpapier <small>aus Kursverlauf, Gewichtung und deinen Zielanteilen</small></h2>
+  ${rows.length?`<div class="tbl-wrap"><table><thead><tr><th>Wertpapier</th><th>12 Monate</th><th class="r">3 M</th><th class="r">6 M</th><th class="r">12 M</th><th class="r">vom Hoch</th><th class="r">Anteil</th><th class="r">Ziel %</th><th>Signal</th><th></th></tr></thead><tbody>
+  ${groups(C).filter(g=>g.items.length).map(g=>`<tr class="grp"><td colspan="10">${grpHead(g,` <span class="small muted" style="font-family:var(--f-body);font-weight:500">${esc(eur(g.value))} · ${esc(fmtP.format(g.share))}</span>`)}</td></tr>`+rows.filter(r=>g.test(r.p)).map(({p,M,w,S})=>{const [cls,lbl]=VERDICT[S.verdict];const reb=S.rebal!=null?`<div class="isin">${S.rebal>0?"ca. "+esc(eur(S.rebal*tot))+" nachkaufen":"ca. "+esc(eur(-S.rebal*tot))+" verkaufen"}</div>`:"";
+    return `<tr><td><span class="nm">${esc(p.name)}</span><span class="isin">${esc(p.isin)}</span></td><td>${sparkline(M.h||[])}</td>
+    <td class="r">${fmtC(M.c3)}</td><td class="r">${fmtC(M.c6)}</td><td class="r">${fmtC(M.c12)}</td><td class="r">${M.ok?fmtC(M.dd):"–"}</td><td class="r">${fmtP.format(w)}</td>
+    <td class="r"><input class="price num" style="width:64px" inputmode="decimal" data-target="${esc(p.isin)}" value="${esc(secOf(p.isin).target?String(secOf(p.isin).target).replace(".",","):"")}" placeholder="–" aria-label="Zielanteil ${esc(p.name)} in Prozent"></td>
+    <td><span class="pill ${cls}" data-tip="${esc(S.out.map(o=>(o[0]>0?"+ ":o[0]<0?"– ":"• ")+o[1]).join("\n"))}">${esc(lbl)}</span>${reb}</td>
+    <td class="r">${HAS_CLAUDE?`<button data-act="ai" data-isin="${esc(p.isin)}">${aiBusy===p.isin?"Claude denkt …":"Claude fragen"}</button>`:""}</td></tr>
+    ${S.out.length?`<tr><td colspan="10" style="white-space:normal;padding-top:0"><ul class="small muted" style="margin:0;padding-left:18px">${S.out.map(o=>`<li><span class="${o[0]>0?"up-t":o[0]<0?"down-t":""}">${o[0]>0?"▲":o[0]<0?"▼":"•"}</span> ${esc(o[1])}</li>`).join("")}</ul>
+      ${aiText[p.isin]!=null?`<div class="card" style="margin-top:8px;background:var(--surface-2)"><h2 style="font-size:14px">Einschätzung von Claude <small>ohne aktuelle Nachrichten, keine Anlageberatung</small></h2><div class="ai-out" data-ai="${esc(p.isin)}" style="white-space:pre-wrap;max-width:80ch"></div></div>`:""}</td></tr>`:""}`}).join("")).join("")}
+  </tbody></table></div>`:`<div class="empty">Noch keine Positionen.</div>`}
+  <p class="note" style="margin-top:10px">So entstehen die Signale: Aufwärtstrend (Kurs über 200-Tage-Schnitt, 50-Tage über 200-Tage-Schnitt, mehr als 10 % Plus in 6 Monaten) zählt positiv, das Gegenteil und mehr als 25 % Abstand zum Jahreshoch negativ. Ab zwei Punkten Überhang lautet das Signal „Kauf erwägen“ bzw. „Verkauf prüfen“. Weicht eine Position mehr als 5 Prozentpunkte von deinem Zielanteil ab, hat das Rebalancing Vorrang. Trendsignale beschreiben die Vergangenheit und sind keine Vorhersage.</p>
+  </section>
+  <section class="card"><h2>Kursverlauf importieren <small>für bessere Trendsignale</small></h2>
+    <p class="note">Signale brauchen mindestens zwei, besser zwölf Monate Kurse. Jede Kursänderung, die du einträgst, wird automatisch gespeichert. Ältere Kurse kannst du als CSV mit Datum und Schlusskurs einspielen, zum Beispiel als Download von einer Finanzseite wie onvista oder finanzen.net.</p>
+    <div class="form"><label>Wertpapier<select id="histIsin">${C.pos.map(p=>`<option value="${esc(p.isin)}">${esc(p.name)}</option>`).join("")}</select></label>
+    <div><label class="btn" for="histFile" style="display:inline-block">CSV auswählen und einspielen</label><input id="histFile" type="file" accept=".csv,text/csv,.txt" hidden></div></div>
+  </section>
+  <p class="note">Wichtig: Diese Analyse ist eine Entscheidungshilfe und keine Anlageberatung. Sie kennt keine Nachrichten, Bilanzen oder Bewertungen. Entscheide immer selbst und investiere nur Geld, dessen Verlust du verkraften kannst.</p>`;
+}
+function paintAi(){document.querySelectorAll("[data-ai]").forEach(el=>{el.textContent=aiText[el.dataset.ai]||""})}
+async function askClaude(isin){
+  const C=compute(); const p=C.pos.find(x=>x.isin===isin); if(!p) return;
+  const sample = window.claude&&window.claude.use ? await window.claude.use("sample") : null;
+  if(!sample){toast("Die Einschätzung von Claude ist hier nicht verfügbar.");return}
+  if(aiCtl) aiCtl.abort();
+  const M=metrics(p); const S=signalsFor(p,M,p.value/(C.tot.value||1));
+  const f=v=>v==null?"unbekannt":fmtP.format(v);
+  const others=C.pos.filter(x=>x.isin!==isin).slice(0,8).map(x=>`${x.name} (${fmtP.format(x.value/(C.tot.value||1))})`).join(", ")||"keine";
+  const prompt=`Du bist ein nüchterner, unabhängiger Aktienanalyst und schreibst für einen deutschen Privatanleger. Antworte auf Deutsch, in Klartext ohne Markdown, höchstens 230 Wörter, mit diesen Abschnitten als einfache Zeilenüberschriften: "Einordnung", "Was der Kursverlauf zeigt", "Was für einen Nachkauf spricht", "Was für einen Verkauf spricht", "Fazit". Im Fazit nennst du eine Tendenz (Kauf erwägen, Halten oder Verkauf prüfen) mit Begründung und berücksichtigst Gewichtung im Depot und deutsche Steuern (Abgeltungsteuer, Teilfreistellung bei ETFs). Dein Wissen hat einen Stichtag und du kennst keine aktuellen Nachrichten oder Kurse außer den unten genannten; sag das in einem kurzen Satz, erfinde keine aktuellen Zahlen. Keine Anlageberatung, aber eine ehrliche Einschätzung.
+
+Wertpapier: ${p.name} (ISIN ${p.isin}), Art: ${(KINDS[p.kind]||KINDS.aktie).label}
+Bestand: ${fmtN.format(p.qty)} Stück, Einstand ${eur(p.avg)}, aktueller Kurs ${eur(p.price)} (Stand ${fmtDate(p.priceDate)||"unbekannt"}), Gewinn/Verlust ${pct(p.gainPct)}
+Anteil am Depot: ${fmtP.format(p.value/(C.tot.value||1))}${secOf(isin).target?`, Zielanteil ${secOf(isin).target} %`:""}
+Kursentwicklung: 3 Monate ${f(M.c3)}, 6 Monate ${f(M.c6)}, 12 Monate ${f(M.c12)}, Abstand zum 52-Wochen-Hoch ${M.ok?f(M.dd):"unbekannt"}, 200-Tage-Schnitt ${M.sma200?eur(M.sma200):"unbekannt"}
+Regelbasiertes Signal der App: ${VERDICT[S.verdict][1]} (${S.out.map(o=>o[1]).join(" ")})
+Weitere Positionen im Depot: ${others}
+Heute ist der ${fmtDate(todayISO())}.`;
+  aiBusy=isin; aiText[isin]=""; render(); aiCtl=new AbortController();
+  try{
+    const r=await sample(prompt,{signal:aiCtl.signal,onText:({text})=>{aiText[isin]=text.replace(/\*\*/g,"");paintAi()}});
+    aiText[isin]=(r.text||"").replace(/\*\*/g,"");
+  }catch(e){
+    const c=e&&e.code; aiText[isin]=(e&&e.text)||(c==="not_granted"?"Du hast die Anfrage an Claude nicht erlaubt.":c==="rate_limited"?"Gerade zu viele Anfragen. Versuch es in einer Minute noch einmal.":"Die Einschätzung konnte nicht geladen werden.");
+  }
+  aiBusy=null; render();
+}
+function importHist(isin,file){
+  const fr=new FileReader();
+  fr.onload=()=>{ const rows=parseCSV(decode(fr.result)); if(!rows.length){toast("Die Datei ist leer.");return}
+    let hi=rows.findIndex(r=>r.some(c=>/datum|date/i.test(c))); const header=hi>-1?rows[hi]:[];
+    let di=header.findIndex(c=>/datum|date/i.test(c)); let pi=header.findIndex(c=>/schluss|close|letzt/i.test(c)); if(pi<0) pi=header.findIndex(c=>/kurs|price|preis/i.test(c));
+    if(di<0) di=0; if(pi<0) pi=header.length>4?4:1;
+    const pts=[]; rows.slice(hi+1).forEach(r=>{const d=parseDate(r[di]);const v=parseNum(r[pi]);if(d&&v>0)pts.push([d,v])});
+    if(!pts.length){toast("Keine Kurse erkannt. Erwartet werden Spalten Datum und Schlusskurs.");return}
+    mutate(s=>{const sec=s.sec[isin]||(s.sec[isin]={name:isin,kind:"aktie"});pts.forEach(([d,v])=>addHist(sec,d,v));
+      const last=sec.hist.at(-1); if(!sec.priceDate||last.d>=sec.priceDate){sec.price=last.p;sec.priceDate=last.d}},{keepSample:true});
+    toast(`${pts.length} Kurse eingespielt.`); };
+  fr.readAsArrayBuffer(file);
+}
+
+/* ---------- ING CSV import ---------- */
+const FIELDS = {
+  tx:[["date","Datum"],["type","Art (Kauf/Verkauf/Dividende)"],["isin","ISIN"],["name","Name"],["qty","Stück"],["price","Kurs"],["amount","Betrag"],["fees","Gebühren/Provision"],["tax","Steuern"]],
+  depot:[["isin","ISIN"],["name","Name"],["qty","Stück"],["cost","Einstandskurs"],["costTotal","Einstandswert gesamt"],["price","Aktueller Kurs"],["date","Kursdatum"]]
+};
+const GUESS = {
+  date:/^(buchung|buchungstag|datum|ausf(ü|ue)hrung|handelstag|valuta|schlusstag|kursdatum|stand|zeit)/i,
+  type:/(art|typ|buchungstext|transaktion|vorgang|auftragsart|richtung)/i,
+  isin:/^isin/i, name:/(wertpapier|bezeichnung|name|titel)/i,
+  qty:/(st(ü|ue)ck|anzahl|nominal|menge)/i,
+  price:/(bewertungskurs|^kurs|aktueller kurs|preis|ausf(ü|ue)hrungskurs|kurs\b)/i,
+  cost:/(einstandskurs|kaufkurs|einstandspreis|ø|durchschn)/i,
+  costTotal:/(einstandswert|kaufwert|einstand gesamt)/i,
+  amount:/(betrag|kurswert|endbetrag|summe|ertrag)/i,
+  fees:/(geb(ü|ue)hr|provision|spesen|entgelt)/i, tax:/(steuer|kapst|soli)/i
+};
+function decode(buf){try{return new TextDecoder("utf-8",{fatal:true}).decode(buf)}catch(e){return new TextDecoder("windows-1252").decode(buf)}}
+function parseCSV(text){
+  text=text.replace(/^﻿/,"");
+  const firstLines=text.split(/\r?\n/).slice(0,40).join("\n");
+  const delim=[";","\t",","].map(d=>[d,(firstLines.match(new RegExp(d==="\t"?"\t":"\\"+d,"g"))||[]).length]).sort((a,b)=>b[1]-a[1])[0][0];
+  const rows=[];let row=[],cell="",q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}
+    else if(c==='"')q=true; else if(c===delim){row.push(cell);cell=""} else if(c==="\n"||c==="\r"){if(c==="\r"&&text[i+1]==="\n")i++;row.push(cell);rows.push(row);row=[];cell=""} else cell+=c}
+  if(cell||row.length){row.push(cell);rows.push(row)}
+  return rows.map(r=>r.map(c=>c.trim())).filter(r=>r.some(c=>c));
+}
+function findHeader(rows){
+  const kw=/isin|datum|buchung|wertpapier|st(ü|ue)ck|kurs|betrag|bezeichnung|anzahl/i;
+  let best=0,bi=0; rows.slice(0,40).forEach((r,i)=>{const n=r.filter(c=>kw.test(c)).length;if(n>best){best=n;bi=i}});
+  return bi;
+}
+function parseNum(s){
+  if(s==null) return NaN; s=String(s).replace(/[€\s]|EUR|Stk\.?/gi,""); if(!s) return NaN;
+  const neg=/^-|-$|^\(.*\)$/.test(s); s=s.replace(/[()+-]/g,"");
+  const lc=s.lastIndexOf(","), ld=s.lastIndexOf(".");
+  if(lc>ld) s=s.replace(/\./g,"").replace(",","."); else if(ld>lc&&lc>-1) s=s.replace(/,/g,"");
+  else if(ld>-1 && lc===-1 && /^\d{1,3}(\.\d{3})+$/.test(s)) s=s.replace(/\./g,"");
+  const n=parseFloat(s); return neg?-n:n;
+}
+function parseDate(s){
+  if(!s) return null; s=s.trim();
+  let m=s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/); if(m){let y=+m[3];if(y<100)y+=2000;return `${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`}
+  m=s.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return `${m[1]}-${m[2]}-${m[3]}`;
+  return null;
+}
+function parseType(s){s=(s||"").toLowerCase();
+  if(/verkauf|sell|veräußerung|tilgung/.test(s)) return "sell";
+  if(/dividend|aussch(ü|ue)tt|ertrag|distribution|zins/.test(s)) return "div";
+  if(/kauf|buy|sparplan|zeichnung|bezug/.test(s)) return "buy";
+  return null;
+}
+function findIsin(s){const m=String(s||"").match(/\b([A-Z]{2}[A-Z0-9]{9}\d)\b/);return m?m[1]:null}
+function autoMap(header, mode){
+  const map={}; const used=new Set();
+  for(const [f] of FIELDS[mode]){const i=header.findIndex((h,ix)=>!used.has(ix)&&GUESS[f]&&GUESS[f].test(h)); if(i>-1){map[f]=i;used.add(i)}}
+  return map;
+}
+function guessMode(header){const h=header.join(" ").toLowerCase();return /(einstand|kaufkurs|depotbestand|bestand)/.test(h)&&!/(buchungstext|auftragsart|transaktion)/.test(h)?"depot":"tx"}
+function interpret(ctx){
+  const {rows,hi,mode,map}=ctx; const out=[]; const errs=[];
+  const get=(r,f)=>map[f]!=null&&map[f]!==""?r[map[f]]:undefined;
+  rows.slice(hi+1).forEach((r,ix)=>{
+    const line=hi+2+ix;
+    const isin=findIsin(get(r,"isin"))||findIsin(get(r,"name"))||findIsin(r.join(" "));
+    if(mode==="depot"){
+      const qty=parseNum(get(r,"qty")); if(!isin||!(qty>0)) return;
+      let cost=parseNum(get(r,"cost")); const ct=parseNum(get(r,"costTotal")); if(!(cost>0)&&ct>0) cost=ct/qty;
+      out.push({isin,name:(get(r,"name")||isin).replace(findIsin(get(r,"name")||"")||"@@","").replace(/\s+/g," ").trim()||isin,qty,cost:cost>0?cost:NaN,price:parseNum(get(r,"price")),date:parseDate(get(r,"date"))});
+    } else {
+      const date=parseDate(get(r,"date")); const type=parseType(get(r,"type"))||parseType(r.join(" "));
+      if(!date||!type||!isin){ if(r.filter(Boolean).length>2) errs.push(line); return; }
+      const qty=Math.abs(parseNum(get(r,"qty"))||0); let price=Math.abs(parseNum(get(r,"price"))||0);
+      const amount=Math.abs(parseNum(get(r,"amount"))||0); const fees=Math.abs(parseNum(get(r,"fees"))||0); const tax=Math.abs(parseNum(get(r,"tax"))||0);
+      if(type!=="div"){ if(!(qty>0)){errs.push(line);return} if(!price&&amount) price=type==="buy"?(amount-fees)/qty:(amount+fees)/qty; }
+      out.push({date,type,isin,name:(get(r,"name")||isin).trim(),qty:type==="div"?0:qty,price:type==="div"?0:price,fees,tax,amount:type==="div"?(amount||qty*price):0});
+    }
+  });
+  return {out,errs};
+}
+function vImport(){
+  let body="";
+  if(importCtx){
+    const {header,mode,map,fileName}=importCtx; const {out,errs}=interpret(importCtx);
+    const opts=i=>`<option value="">– nicht vorhanden –</option>`+header.map((h,ix)=>`<option value="${ix}" ${map[i]===ix?"selected":""}>${esc(h||("Spalte "+(ix+1)))}</option>`).join("");
+    const prev=out.slice(0,12);
+    body=`<section class="card"><h2>${esc(fileName)} <small>${importCtx.rows.length-importCtx.hi-1} Zeilen erkannt</small></h2>
+    <div class="row" style="margin-bottom:12px"><label class="small" style="font-weight:600;color:var(--fg-2)">Was ist das für ein Export?&nbsp;
+      <select id="impMode"><option value="tx" ${mode==="tx"?"selected":""}>Transaktionen / Umsätze</option><option value="depot" ${mode==="depot"?"selected":""}>Depotbestand (Positionen mit Kursen)</option></select></label></div>
+    <p class="note">Prüfe, welche Spalte wozu gehört. Ich habe die Spalten anhand der Überschriften vorausgewählt.</p>
+    <div class="map-grid">${FIELDS[mode].map(([f,l])=>`<label>${esc(l)}<select data-map="${f}">${opts(f)}</select></label>`).join("")}</div>
+    ${mode==="depot"?`<div class="form" style="margin-top:12px"><label>Kaufdatum für den Anfangsbestand<input id="impDate" type="date" value="${esc(importCtx.startDate||todayISO())}"></label></div><p class="note">Der Depotbestand enthält keine einzelnen Käufe. Jede Position wird deshalb als ein Kauf zum Einstandskurs angelegt und der aktuelle Kurs übernommen. Bestehende Positionen mit gleicher ISIN bekommen nur den neuen Kurs. Nutze entweder den Depotbestand oder die vollständige Umsatzhistorie, sonst werden Käufe doppelt gezählt.</p>`:""}
+    <h2 style="margin-top:16px">Vorschau <small>${out.length} gültige Einträge${errs.length?`, ${errs.length} Zeilen nicht lesbar (z. B. Zeile ${errs.slice(0,5).join(", ")})`:""}</small></h2>
+    ${prev.length?`<div class="tbl-wrap"><table><thead><tr>${mode==="depot"?"<th>Wertpapier</th><th class='r'>Stück</th><th class='r'>Einstand</th><th class='r'>Kurs</th>":"<th>Datum</th><th>Art</th><th>Wertpapier</th><th class='r'>Stück</th><th class='r'>Kurs</th><th class='r'>Betrag</th><th class='r'>Gebühren</th><th class='r'>Steuer</th>"}</tr></thead><tbody>
+      ${prev.map(o=>mode==="depot"?`<tr><td><span class="nm">${esc(o.name)}</span><span class="isin">${esc(o.isin)}</span></td><td class="r">${fmtN.format(o.qty)}</td><td class="r">${isFinite(o.cost)?eur(o.cost):"?"}</td><td class="r">${isFinite(o.price)?eur(o.price):"?"}</td></tr>`
+        :`<tr><td>${esc(fmtDate(o.date))}</td><td><span class="tag">${esc(TYPES[o.type])}</span></td><td><span class="nm">${esc(o.name)}</span><span class="isin">${esc(o.isin)}</span></td><td class="r">${o.qty?fmtN.format(o.qty):""}</td><td class="r">${o.price?eur(o.price):""}</td><td class="r">${o.amount?eur(o.amount):""}</td><td class="r">${o.fees?eur(o.fees):""}</td><td class="r">${o.tax?eur(o.tax):""}</td></tr>`).join("")}
+    </tbody></table></div>`:`<div class="empty">Noch keine gültigen Einträge. Ordne oben die Spalten zu.</div>`}
+    <div class="row" style="margin-top:12px"><button class="primary" data-act="do-import" ${out.length?"":"disabled"}>${out.length} Einträge importieren</button><button data-act="cancel-import">Abbrechen</button></div>
+    </section>`;
+  }
+  return `${sampleBanner()}<section class="card"><h2>Export der ING importieren</h2>
+  <p class="note">So kommst du an die Datei: Im Online-Banking der ING dein Depot öffnen. Für den <strong>Depotbestand</strong> in der Depotübersicht den Export als CSV wählen, er bringt Stückzahl, Einstandskurs und aktuellen Kurs mit. Für <strong>Käufe, Verkäufe und Dividenden</strong> die Umsätze bzw. Orderübersicht als CSV exportieren. Die Datei wird nur hier im Browser gelesen.</p>
+  <div class="drop" id="drop"><p style="margin:0 0 8px">CSV-Datei hierher ziehen oder</p><label class="btn" for="csvFile">Datei auswählen</label><input id="csvFile" type="file" accept=".csv,text/csv,.txt" hidden></div>
+  </section>${body}`;
+}
+function doImport(){
+  const {out}=interpret(importCtx); const mode=importCtx.mode; let added=0, skipped=0, priced=0;
+  mutate(s=>{
+    if(mode==="depot"){
+      const d=importCtx.startDate||todayISO(); const have=new Set(s.tx.map(t=>t.isin));
+      for(const o of out){
+        const sec=s.sec[o.isin]||(s.sec[o.isin]={name:o.name,kind:guessKind(o.name,o.isin)});
+        if(isFinite(o.price)&&o.price>0){sec.price=o.price;sec.priceDate=o.date||todayISO();addHist(sec,sec.priceDate,o.price);priced++}
+        if(have.has(o.isin)){skipped++;continue}
+        s.tx.push({id:uid(),date:d,type:"buy",isin:o.isin,name:o.name,qty:o.qty,price:isFinite(o.cost)?o.cost:(o.price||0),fees:0,tax:0,amount:0,src:"ING Depotbestand"});added++;
+      }
+    } else {
+      const key=t=>[t.date,t.type,t.isin,+(+t.qty).toFixed(4),+(+t.price).toFixed(4),+(+t.amount).toFixed(2)].join("|");
+      const have=new Set(s.tx.map(key));
+      for(const o of out){ if(!s.sec[o.isin]) s.sec[o.isin]={name:o.name,kind:guessKind(o.name,o.isin)};
+        const t={id:uid(),...o,src:"ING-Import"}; if(have.has(key(t))){skipped++;continue} have.add(key(t)); s.tx.push(t); added++; }
+    }
+  });
+  importCtx=null; toast(`${added} importiert${skipped?`, ${skipped} übersprungen (schon vorhanden)`:""}${priced?`, ${priced} Kurse aktualisiert`:""}.`);
+  location.hash="#uebersicht"; render();
+}
+function handleFile(file){
+  if(!file) return; const fr=new FileReader();
+  fr.onload=()=>{ const rows=parseCSV(decode(fr.result)); if(!rows.length){toast("Die Datei ist leer oder kein CSV.");return}
+    const hi=findHeader(rows); const header=rows[hi]; const mode=guessMode(header);
+    importCtx={rows,hi,header,mode,map:autoMap(header,mode),fileName:file.name}; render(); };
+  fr.readAsArrayBuffer(file);
+}
+
+/* ---------- Render & events ---------- */
+function render(){
+  view=currentView();
+  document.querySelectorAll("#tabs a").forEach(a=>{if(a.getAttribute("href")==="#"+view)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
+  const C=compute(); const app=$("#app");
+  const html={uebersicht:vOverview,positionen:vPositions,transaktionen:vTransactions,dividenden:vDividends,steuern:vTaxes,analyse:vAnalysis,import:vImport,einstellungen:vSettings}[view](C);
+  app.innerHTML=html; setChip(); bindView();
+}
+function readTxForm(){
+  const g=id=>$("#"+id).value; const n=id=>{const v=parseNum(g(id));return isFinite(v)?Math.abs(v):0};
+  const type=g("f_type"), isin=g("f_isin").trim().toUpperCase();
+  const name=g("f_name").trim()||(S.sec[isin]&&S.sec[isin].name)||isin;
+  const t={date:g("f_date"),type,isin,name,qty:type==="div"?0:n("f_qty"),price:type==="div"?0:n("f_price"),fees:type==="div"?0:n("f_fees"),tax:n("f_tax"),amount:type==="div"?n("f_amount"):0};
+  if(!findIsin(isin)) return [null,"Bitte eine gültige ISIN eingeben, z. B. DE0007236101."];
+  if(type!=="div"&&!(t.qty>0&&t.price>0)) return [null,"Bitte Stück und Kurs angeben."];
+  if(type==="div"&&!(t.amount>0)) return [null,"Bitte den Bruttobetrag der Dividende angeben."];
+  return [t,null];
+}
+function syncFormType(){const ty=$("#f_type")?.value;if(!ty)return;document.querySelectorAll("#txForm [data-for]").forEach(l=>{const f=l.dataset.for;l.hidden=!(f==="tax"?ty!=="buy":f==="div"?ty==="div":ty!=="div")})}
+function bindView(){
+  const f=$("#txForm");
+  if(f){ syncFormType(); $("#f_type").onchange=syncFormType;
+    $("#f_isin").onchange=()=>{const i=$("#f_isin").value.trim().toUpperCase();if(S.sec[i]&&!$("#f_name").value)$("#f_name").value=S.sec[i].name};
+    f.onsubmit=e=>{e.preventDefault();const [t,err]=readTxForm();if(err){toast(err);return}
+      const wasEdit=editId; const editing=wasEdit&&!isSample;
+      mutate(s=>{ if(!s.sec[t.isin]) s.sec[t.isin]={name:t.name,kind:guessKind(t.name,t.isin)}; else if(t.name&&t.name!==t.isin) s.sec[t.isin].name=t.name;
+        if(editing){const o=s.tx.find(x=>x.id===wasEdit);Object.assign(o,t)} else s.tx.push({id:uid(),...t,src:"manuell"}); });
+      editId=null; toast(wasEdit?"Gespeichert.":"Hinzugefügt."); };
+  }
+  const tf=$("#txFilter"); if(tf) tf.oninput=()=>{txFilter=tf.value;const pos=tf.selectionStart;render();const n=$("#txFilter");n.focus();n.setSelectionRange(pos,pos)};
+  document.querySelectorAll("[data-kind]").forEach(s=>s.onchange=()=>mutate(st=>{(st.sec[s.dataset.kind]=st.sec[s.dataset.kind]||{name:s.dataset.kind}).kind=s.value},{keepSample:true}));
+  document.querySelectorAll("[data-price]").forEach(inp=>inp.onchange=()=>{const v=parseNum(inp.value);if(!(v>0)){toast("Bitte einen gültigen Kurs eingeben.");return}
+    mutate(st=>{const sec=st.sec[inp.dataset.price]||(st.sec[inp.dataset.price]={name:inp.dataset.price,kind:"aktie"});sec.price=v;sec.priceDate=todayISO();addHist(sec,sec.priceDate,v)},{keepSample:true})});
+  document.querySelectorAll("[data-target]").forEach(inp=>inp.onchange=()=>{const v=parseNum(inp.value);mutate(st=>{const sec=st.sec[inp.dataset.target]||(st.sec[inp.dataset.target]={name:inp.dataset.target,kind:"aktie"});if(isFinite(v)&&v>0)sec.target=Math.min(v,100);else delete sec.target},{keepSample:true})});
+  const hf=$("#histFile"); if(hf) hf.onchange=()=>{if(hf.files[0])importHist($("#histIsin").value,hf.files[0])};
+  paintAi();
+  const ty=$("#taxYear"); if(ty) ty.onchange=()=>{taxYearSel=+ty.value;render()};
+  const sf=$("#setForm"); if(sf) sf.onsubmit=e=>{e.preventDefault();const n=id=>{const v=parseNum($("#"+id).value);return isFinite(v)?Math.abs(v):0};
+    mutate(st=>{st.settings={freibetrag:n("s_fb"),kist:+$("#s_kist").value,vortragAktien:n("s_va"),vortragSonst:n("s_vs"),fbExtern:n("s_ext"),fbExternYear:new Date().getFullYear()}},{keepSample:true});toast("Einstellungen gespeichert.")};
+  const cf=$("#csvFile"); if(cf) cf.onchange=()=>handleFile(cf.files[0]);
+  const dr=$("#drop"); if(dr){dr.ondragover=e=>{e.preventDefault();dr.classList.add("over")};dr.ondragleave=()=>dr.classList.remove("over");dr.ondrop=e=>{e.preventDefault();dr.classList.remove("over");handleFile(e.dataTransfer.files[0])}}
+  const im=$("#impMode"); if(im) im.onchange=()=>{importCtx.mode=im.value;importCtx.map=autoMap(importCtx.header,im.value);render()};
+  document.querySelectorAll("[data-map]").forEach(s=>s.onchange=()=>{importCtx.map[s.dataset.map]=s.value===""?"":+s.value;render()});
+  const idt=$("#impDate"); if(idt) idt.onchange=()=>{importCtx.startDate=idt.value};
+  const rf=$("#restoreFile"); if(rf) rf.onchange=()=>{const file=rf.files[0];if(!file)return;const fr=new FileReader();fr.onload=()=>{try{const d=JSON.parse(fr.result);if(!d.tx)throw 0;mutate(s=>{Object.assign(s,normalize(d))});toast("Sicherung eingespielt.")}catch(e){toast("Das ist keine gültige Sicherungsdatei.")}};fr.readAsText(file)};
+}
+document.addEventListener("click", async e=>{
+  const b=e.target.closest("[data-act]"); if(!b) return; const a=b.dataset.act;
+  if(a==="clear-sample"){ S=emptyState(S.settings); isSample=false; scheduleSave(); render(); }
+  if(a==="edit"){ editId=b.dataset.id; render(); window.scrollTo({top:0,behavior:"smooth"}); }
+  if(a==="cancel-edit"){ editId=null; render(); }
+  if(a==="del"){ if(b.dataset.confirm){ const id=b.dataset.id; mutate(s=>{s.tx=s.tx.filter(t=>t.id!==id)},{keepSample:true}); toast("Gelöscht."); } else { b.dataset.confirm="1"; b.textContent="Wirklich löschen?"; setTimeout(()=>{if(b.isConnected){delete b.dataset.confirm;b.textContent="Löschen"}},4000); } }
+  if(a==="bulk-prices"){ const lines=$("#bulkPrices").value.split(/\n/); let n=0;
+    mutate(s=>{for(const l of lines){const p=l.split(/[;\t]/);const isin=findIsin((p[0]||"").toUpperCase());const v=parseNum(p[1]);if(isin&&v>0){(s.sec[isin]=s.sec[isin]||{name:isin,kind:"aktie"});s.sec[isin].price=v;s.sec[isin].priceDate=todayISO();addHist(s.sec[isin],todayISO(),v);n++}}},{keepSample:true}); toast(`${n} Kurse übernommen.`); }
+  if(a==="ai") askClaude(b.dataset.isin);
+  if(a==="quotes") fetchQuotes(true);
+  if(a==="do-import") doImport();
+  if(a==="cancel-import"){ importCtx=null; render(); }
+  if(a==="backup"){ const data=JSON.stringify(S,null,1); const fn=`depot-sicherung-${todayISO()}.json`;
+    try{ const dl=window.claude&&window.claude.use?await window.claude.use("downloads"):null; if(dl){await dl.save({filename:fn,data});return} }catch(err){ if(err&&err.code&&err.code!=="unavailable"){toast("Download abgebrochen.");return} }
+    toast("Download hier nicht verfügbar."); }
+  if(a==="wipe"){ const c=$("#wipeConfirm"); c.innerHTML=`<button class="danger" data-act="wipe-yes">Ja, alles unwiderruflich löschen</button>`; }
+  if(a==="wipe-yes"){ S=emptyState(S.settings); isSample=false; scheduleSave(); if(store.mode==="db") flushSave(); toast("Alle Daten gelöscht."); render(); }
+});
+/* tooltip */
+const tip=$("#tip");
+document.addEventListener("mousemove",e=>{const t=e.target.closest&&e.target.closest("[data-tip]");if(!t){tip.hidden=true;return}tip.textContent=t.getAttribute("data-tip");tip.hidden=false;
+  const x=Math.min(e.clientX+14,window.innerWidth-tip.offsetWidth-8),y=Math.min(e.clientY+14,window.innerHeight-tip.offsetHeight-8);tip.style.left=x+"px";tip.style.top=y+"px"});
+window.addEventListener("hashchange",()=>{render();window.scrollTo(0,0)});
+loadInitial(); connectStore();
+</script>
+
+</body></html>
