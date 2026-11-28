@@ -1,0 +1,4 @@
+configuration:
+  anthropic_api_key:
+    name: Claude API-Schlüssel (optional)
+    description: Für die KI-Depotanalyse mit aktuellen Nachrichten. Erhältlich auf console.anthropic.com.

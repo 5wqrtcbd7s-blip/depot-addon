@@ -1,5 +1,5 @@
 name: Mein Depot
-version: "0.1.0"
+version: "0.2.0"
 slug: mein_depot
 description: Depotverwaltung mit Gewinn/Verlust, Dividenden, Steuern, Analyse und ING-Import
 url: https://github.com/5wqrtcbd7s-blip/depot-addon
@@ -14,3 +14,7 @@ ingress: true
 ingress_port: 8099
 panel_icon: mdi:finance
 panel_title: Depot
+options:
+  anthropic_api_key: ""
+schema:
+  anthropic_api_key: password?

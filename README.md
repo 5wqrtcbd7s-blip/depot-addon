@@ -21,7 +21,15 @@ und Import der CSV-Exporte der ING. Aktien und ETFs werden getrennt dargestellt.
 
 Mit **Kurse live abrufen** (unter Positionen) holt das Add-on aktuelle Kurse und den Kursverlauf der
 letzten 12 Monate von Yahoo Finance, bevorzugt in Euro von Xetra oder deutschen Börsenplätzen.
-Einmal am Tag passiert das beim Öffnen automatisch. Die Yahoo-Schnittstelle ist inoffiziell und kann sich ändern.
+Beim Öffnen und danach alle 15 Minuten passiert das automatisch. Die Yahoo-Schnittstelle ist inoffiziell und kann sich ändern.
+
+## KI-Depotanalyse (optional)
+
+Unter **Analyse** kann Claude dein Depot mit aktuellen Nachrichten aus dem Internet bewerten und für jede Aktie
+und jeden ETF eine Empfehlung geben. Dafür brauchst du einen API-Schlüssel von https://console.anthropic.com/.
+Trag ihn in Home Assistant unter **Einstellungen → Add-ons → Mein Depot → Konfiguration** bei `anthropic_api_key`
+ein und starte das Add-on neu. Eine Analyse kostet je nach Depotgröße und Recherche etwa 0,20 bis 1 €.
+Ohne Schlüssel funktioniert alles andere wie gewohnt.
 
 ## Hinweis
 

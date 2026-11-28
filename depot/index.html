@@ -295,10 +295,18 @@ async function fetchQuotes(manual){
   for(const isin of isins){ try{ const r=await fetch("api/quote?isin="+encodeURIComponent(isin)); const j=await r.json(); if(r.ok&&j.price>0) {res[isin]=j;ok++} else fail.push(secOf(isin).name) }catch(e){fail.push(secOf(isin).name)} }
   quoteBusy=false;
   mutate(st=>{ for(const [isin,q] of Object.entries(res)){ const sec=st.sec[isin]||(st.sec[isin]={name:isin,kind:guessKind("",isin)});
-    (q.hist||[]).forEach(x=>addHist(sec,x.d,x.p)); sec.price=q.price; sec.priceDate=q.date; sec.symbol=q.symbol; } if(ok) st.lastQuotes=todayISO(); },{keepSample:true});
-  if(manual||fail.length) toast(`${ok} Kurse aktualisiert${fail.length?`, keine Kurse für: ${fail.slice(0,3).join(", ")}${fail.length>3?" …":""}`:""}.`);
+    (q.hist||[]).forEach(x=>addHist(sec,x.d,x.p)); sec.price=q.price; sec.priceDate=q.date; sec.symbol=q.symbol; sec.prev=q.prev||null; sec.quoteTime=q.time||new Date().toISOString(); } if(ok) st.lastQuotes=todayISO(); },{keepSample:true});
+  if(manual) toast(`${ok} Kurse aktualisiert${fail.length?`, keine Kurse für: ${fail.slice(0,3).join(", ")}${fail.length>3?" …":""}`:""}.`);
 }
-function autoQuotes(){ if(store.mode==="server" && !isSample && S.lastQuotes!==todayISO()) fetchQuotes(false); }
+/* Live mode: refresh on open and every 15 minutes while the page is visible and nobody is typing. */
+let quoteTimer=null;
+function autoQuotes(){
+  if(store.mode!=="server"||isSample) return;
+  fetchQuotes(false);
+  if(!quoteTimer) quoteTimer=setInterval(()=>{ const a=document.activeElement; if(document.hidden||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))) return; fetchQuotes(false); }, 15*60*1000);
+}
+function quoteAge(){ const t=Object.values(S.sec).map(x=>x.quoteTime).filter(Boolean).sort().at(-1); return t?new Date(t):null }
+function fmtTime(d){ return d.toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) }
 /* ---------- Calculations ---------- */
 function secOf(isin){return S.sec[isin]||{name:isin,kind:"aktie"}}
 function compute(){
@@ -324,10 +332,13 @@ function compute(){
     const cost=lots[isin].reduce((a,l)=>a+l.qty*l.cps,0);
     const sec=secOf(isin); const price = sec.price ?? lastPrice[isin] ?? 0;
     const value=q*price;
-    pos.push({isin,name:sec.name,kind:sec.kind,qty:q,cost,avg:cost/q,price,priceDate:sec.priceDate,value,gain:value-cost,gainPct:cost?(value-cost)/cost:0});
+    const prev = sec.prev>0 && sec.price ? sec.prev : null;
+    pos.push({isin,name:sec.name,kind:sec.kind,qty:q,cost,avg:cost/q,price,priceDate:sec.priceDate,value,gain:value-cost,gainPct:cost?(value-cost)/cost:0,
+      dayPct:prev?price/prev-1:null, dayAbs:prev?q*(price-prev):null});
   }
   pos.sort((a,b)=>b.value-a.value);
   const tot={value:0,cost:0}; pos.forEach(p=>{tot.value+=p.value;tot.cost+=p.cost}); tot.gain=tot.value-tot.cost; tot.gainPct=tot.cost?tot.gain/tot.cost:0;
+  const dp=pos.filter(p=>p.dayAbs!=null); tot.dayAbs=dp.length?dp.reduce((a,p)=>a+p.dayAbs,0):null; tot.dayPct=tot.dayAbs!=null&&tot.value?tot.dayAbs/(tot.value-tot.dayAbs):null;
   return {pos,tot,realized,divs,invested};
 }
 function taxRate(kist){const k=kist/100;const abg=1/(4+k);return {abg, total:abg*(1+0.055+k)}}
@@ -435,7 +446,7 @@ function vOverview(C){
   const fbPct=T.fb?T.fbUsed/T.fb:0;
   return `${sampleBanner()}
   <section class="tiles" aria-label="Kennzahlen">
-    <div class="tile hero"><span class="lbl">Depotwert</span><span class="val">${eur(C.tot.value)}</span><span class="sub">${C.pos.length} Positionen</span></div>
+    <div class="tile hero"><span class="lbl">Depotwert</span><span class="val">${eur(C.tot.value)}</span><span class="sub">${C.tot.dayAbs!=null?`Heute ${esc(eurS(C.tot.dayAbs))} (${esc(pct(C.tot.dayPct))}) · `:""}${C.pos.length} Positionen${quoteAge()?` · Kurse ${esc(fmtTime(quoteAge()))}`:""}</span></div>
     <div class="tile"><span class="lbl">Gewinn / Verlust gesamt</span><span class="val ${C.tot.gain>=0?"up-t":"down-t"}">${eurS(C.tot.gain)}</span><span class="sub">${pill(C.tot.gainPct,pct(C.tot.gainPct))} auf ${eur(C.tot.cost)} investiert</span></div>
     <div class="tile"><span class="lbl">Dividenden ${y}</span><span class="val">${eur(divY)}</span><span class="sub">brutto, vor Steuern</span></div>
     <div class="tile"><span class="lbl">Realisiert ${y}</span><span class="val ${T.real>=0?"up-t":"down-t"}">${eurS(T.real)}</span><span class="sub">aus Verkäufen</span></div>
@@ -466,7 +477,7 @@ function vPositions(C){
   const row=p=>`<tr><td><span class="nm">${esc(p.name)}</span><span class="isin">${esc(p.isin)}</span></td>
     <td><select data-kind="${esc(p.isin)}" aria-label="Art von ${esc(p.name)}">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${p.kind===k?"selected":""}>${esc(v.label)}</option>`).join("")}</select></td>
     <td class="r">${fmtN.format(p.qty)}</td><td class="r">${eur(p.avg)}</td>
-    <td class="r"><input class="price num" inputmode="decimal" data-price="${esc(p.isin)}" value="${esc(p.price.toFixed(p.price<10?4:2).replace(/0+$/,"").replace(/\.$/,"").replace(".",","))}" aria-label="Kurs von ${esc(p.name)}"><div class="isin">${p.priceDate?"Stand "+esc(fmtDate(p.priceDate)):""}</div></td>
+    <td class="r"><input class="price num" inputmode="decimal" data-price="${esc(p.isin)}" value="${esc(p.price.toFixed(p.price<10?4:2).replace(/0+$/,"").replace(/\.$/,"").replace(".",","))}" aria-label="Kurs von ${esc(p.name)}"><div class="isin">${p.dayPct!=null?`<span class="${p.dayPct>=0?"up-t":"down-t"}">Heute ${esc(pct(p.dayPct))}</span> · `:""}${p.priceDate?"Stand "+esc(fmtDate(p.priceDate)):""}</div></td>
     <td class="r">${eur(p.value)}</td><td class="r"><div class="${p.gain>=0?"up-t":"down-t"}">${eurS(p.gain)}</div>${pill(p.gainPct,pct(p.gainPct))}</td>
     <td class="r">${C.tot.value?fmtP.format(p.value/C.tot.value):""}</td></tr>`;
   const card=g=>`<section class="card"><h2>${grpHead(g)}<small>${eur(g.value)} · ${fmtP.format(g.share)} vom Depot</small></h2>
@@ -654,11 +665,127 @@ function depotHints(C){
   return H;
 }
 let aiText={}, aiBusy=null, aiCtl=null;
+/* ---------- Recommendations: per group, from live prices + rule signals ---------- */
+const PRIO={sell:0,buy:1,hold:2,none:3};
+const THEMES=[["Halbleiter",/SEMI|HALBLEIT/i],["USA",/MSCI USA|S&P ?500|NASDAQ|\bUSA\b/i],["Welt",/WORLD|\bWLD\b|ACWI|ALL-WORLD|ALL WORLD/i],["Rüstung & Luftfahrt",/DEF|AER|DEFEN|AEROSP/i],["Schwellenländer",/EMERG|\bEM\b/i],["Technologie",/TECH|\bIT\b|IN\.TE|INFO/i]];
+function etfThemes(name){return THEMES.filter(([,re])=>re.test(name||"")).map(([t])=>t)}
+function overlapHints(C){
+  const etfs=C.pos.filter(p=>p.kind!=="aktie"); const by={};
+  etfs.forEach(p=>etfThemes(p.name).forEach(t=>(by[t]=by[t]||[]).push(p)));
+  const out=[];
+  for(const [t,list] of Object.entries(by)) if(list.length>1) out.push(`${list.length} ETFs mit Schwerpunkt ${t}: ${list.map(p=>p.name).join(", ")}. Sie halten zu großen Teilen dieselben Firmen. Zusammenlegen spart Übersicht und oft Kosten.`);
+  const us=etfs.filter(p=>etfThemes(p.name).some(t=>t==="USA"||t==="Technologie"||t==="Halbleiter")).reduce((a,p)=>a+p.value,0);
+  const etfTot=etfs.reduce((a,p)=>a+p.value,0);
+  if(etfTot&&us/etfTot>0.6&&!etfs.some(p=>etfThemes(p.name).includes("Welt"))) out.push(`${fmtP.format(us/etfTot)} deiner ETFs stecken in USA-, Tech- oder Halbleiter-Themen, ein breiter Welt-ETF fehlt. Das macht dein Depot stark abhängig von wenigen US-Technologiewerten.`);
+  return out;
+}
+function recoAction(r){
+  const {p,S}=r; const first=S.out.find(o=>o[0]!==0)||S.out[0];
+  if(S.verdict==="sell"){
+    let t=S.rebal!=null?`Etwa ${eur(-S.rebal*(compute().tot.value))} reduzieren, um deinen Zielanteil zu erreichen.`:"Verkauf oder Teilverkauf prüfen.";
+    if(p.gain<0&&p.kind==="aktie") t+=" Der Verlust käme in den Aktien-Verlusttopf und mindert spätere Steuern.";
+    else if(p.gain>0) t+=` Dabei würden ca. ${eur(p.gain*(1-(KINDS[p.kind]||KINDS.aktie).tf))} steuerpflichtiger Gewinn realisiert.`;
+    return [first&&first[1],t];
+  }
+  if(S.verdict==="buy") return [first&&first[1], S.rebal!=null?`Etwa ${eur(S.rebal*compute().tot.value)} nachkaufen bis zum Zielanteil.`:"Nachkauf erwägen, Trend und Gewichtung passen."];
+  if(S.verdict==="hold") return [first&&first[1],"Halten und beobachten."];
+  return ["Noch zu wenig Kursverlauf.","Ohne Kursverlauf keine Trendaussage. Kurse werden automatisch gesammelt."];
+}
+function vRecommendations(C,rows){
+  if(!rows.length) return "";
+  return `<section class="card"><h2>Empfehlungen <small>${quoteAge()?`Live-Kurse vom ${esc(fmtTime(quoteAge()))}`:"auf Basis der letzten bekannten Kurse"}</small></h2>
+  <div class="grid2">${groups(C).map(g=>{
+    const items=rows.filter(r=>g.test(r.p)).sort((a,b)=>PRIO[a.S.verdict]-PRIO[b.S.verdict]||b.w-a.w);
+    const cnt=v=>items.filter(r=>r.S.verdict===v).length;
+    const hints=g.key==="etf"?overlapHints(C):[];
+    return `<div style="min-width:0">${grpHead(g)}
+      <p class="small muted" style="margin:4px 0 10px">${cnt("sell")} prüfen · ${cnt("buy")} Nachkauf · ${cnt("hold")} halten${cnt("none")?` · ${cnt("none")} ohne Aussage`:""}</p>
+      ${items.length?`<div style="display:grid;gap:8px">${items.map(r=>{const [cls,lbl]=VERDICT[r.S.verdict];const [why,what]=recoAction(r);
+        return `<div style="border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:4px">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap"><strong style="min-width:0">${esc(r.p.name)}</strong><span class="pill ${cls}">${esc(lbl)}</span></div>
+          <div class="small muted num">${eur(r.p.price)}${r.p.dayPct!=null?` · <span class="${r.p.dayPct>=0?"up-t":"down-t"}">heute ${esc(pct(r.p.dayPct))}</span>`:""} · ${esc(fmtP.format(r.w))} vom Depot · <span class="${r.p.gain>=0?"up-t":"down-t"}">${esc(pct(r.p.gainPct))}</span> seit Kauf</div>
+          ${why?`<div class="small">${esc(why)}</div>`:""}<div class="small" style="font-weight:600">${esc(what)}</div></div>`}).join("")}</div>`:`<div class="empty">Keine ${esc(g.title)}.</div>`}
+      ${hints.map(h=>`<div class="banner" style="margin-top:10px"><p class="small"><strong>Überschneidung:</strong> ${esc(h)}</p></div>`).join("")}
+    </div>`}).join("")}</div></section>`;
+}
+
+/* ---------- AI portfolio analysis: add-on server (Claude API + web search) or Claude (sample) ---------- */
+let adv={loaded:false}, advPoll=null, advLocal=null;
+function portfolioPrompt(C, withWeb){
+  const tot=C.tot.value||1; const y=new Date().getFullYear(); const T=taxYear(C,y);
+  const line=p=>{const M=metrics(p);const S=signalsFor(p,M,p.value/tot);const f=v=>v==null?"?":pct(v);
+    return `- ${p.name} | ISIN ${p.isin} | ${fmtN.format(p.qty)} Stk | Einstand ${eur(p.avg)} | Kurs ${eur(p.price)} (${fmtDate(p.priceDate)||"?"}) | heute ${f(p.dayPct)} | seit Kauf ${f(p.gainPct)} (${eurS(p.gain)}) | Anteil ${fmtP.format(p.value/tot)} | 3M ${f(M.c3)} 6M ${f(M.c6)} 12M ${f(M.c12)} | vom 52W-Hoch ${M.ok?f(M.dd):"?"} | Regel-Signal: ${VERDICT[S.verdict][1]}${secOf(p.isin).target?` | Zielanteil ${secOf(p.isin).target} %`:""}`};
+  const G=groups(C);
+  return `Analysiere mein Depot (Stand ${fmtDate(todayISO())}) und gib mir konkrete Empfehlungen.
+
+AKTIEN (${eur(G[0].value)}, ${fmtP.format(G[0].share)} des Depots):
+${G[0].items.map(line).join("\n")||"keine"}
+
+ETFs & FONDS (${eur(G[1].value)}, ${fmtP.format(G[1].share)} des Depots):
+${G[1].items.map(line).join("\n")||"keine"}
+
+Depot gesamt: ${eur(C.tot.value)}, investiert ${eur(C.tot.cost)}, Gewinn/Verlust ${eurS(C.tot.gain)} (${pct(C.tot.gainPct)}).
+Steuer ${y}: Sparerpauschbetrag noch ${eur(T.fbLeft)} frei, realisierte Aktiengewinne ${eur(T.aktG)}, Aktienverluste ${eur(T.aktL)}.
+
+${withWeb?"Recherchiere mit der Websuche für jede Aktie und jeden ETF die aktuelle Lage: Kursentwicklung der letzten Wochen, wichtige Nachrichten, Quartalszahlen, Analystenmeinungen bzw. bei ETFs Index, Kosten (TER) und Ausrichtung. Nenne bei wichtigen Aussagen kurz die Quelle.":"Du hast keinen Internetzugang. Nutze dein Wissen und sag bei jeder Einschätzung, dass sie keine aktuellen Nachrichten berücksichtigt."}
+
+Gliedere die Antwort so (Markdown mit ## Überschriften und Aufzählungen, insgesamt höchstens etwa 900 Wörter):
+## Kurzfazit
+3 bis 5 Sätze zum Zustand des Depots und den wichtigsten Handlungen.
+## Aktien
+Pro Aktie eine Zeile: **Name**: Empfehlung (Nachkaufen, Halten, Reduzieren oder Verkaufen) und Begründung in 1 bis 2 Sätzen.
+## ETFs
+Pro ETF eine Zeile wie oben. Bewerte außerdem Überschneidungen, Länder- und Branchenklumpen und ob ein breiter Basis-ETF fehlt.
+## Nächste Schritte
+Höchstens 5 konkrete, nach Wichtigkeit sortierte Schritte inklusive Steueraspekten (Freibetrag, Verlustverrechnung).
+Schließe mit einem Satz, dass dies keine individuelle Anlageberatung ist.`;
+}
+function mdLite(t){
+  return esc(t).split(/\n/).map(l=>{ let x=l.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>");
+    if(/^#{1,3} /.test(l)) return `<h3 style="font-family:var(--f-display);font-size:15px;margin:14px 0 4px">${x.replace(/^#+ /,"")}</h3>`;
+    if(/^\s*[-*] /.test(l)) return `<div style="padding-left:16px;text-indent:-12px;margin:3px 0">• ${x.replace(/^\s*[-*] /,"")}</div>`;
+    return l.trim()?`<p style="margin:6px 0">${x}</p>`:""; }).join("");
+}
+async function loadAdvice(){
+  if(store.mode!=="server") return;
+  try{ const r=await fetch("api/advice",{cache:"no-store"}); if(r.ok){ adv={...await r.json(),loaded:true}; } }catch(e){}
+  if(adv.running&&!advPoll) advPoll=setInterval(async()=>{ await loadAdvice(); if(!adv.running){clearInterval(advPoll);advPoll=null;} if(currentView()==="analyse") render(); },5000);
+}
+async function startAdvice(){
+  const C=compute();
+  if(store.mode==="server"){
+    try{ const r=await fetch("api/advice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:portfolioPrompt(C,true)})});
+      if(!r.ok){const j=await r.json().catch(()=>({}));toast(j.error||"Analyse konnte nicht gestartet werden.");return}
+      adv.running=true; adv.error=null; render(); loadAdvice(); }catch(e){toast("Analyse konnte nicht gestartet werden.")}
+    return;
+  }
+  const sample=HAS_CLAUDE?await window.claude.use("sample"):null; if(!sample){toast("Die KI-Analyse ist hier nicht verfügbar.");return}
+  advLocal={running:true,text:""}; render();
+  try{ const r=await sample(portfolioPrompt(C,false),{modelTier:"default",onText:({text})=>{advLocal.text=text;const el=$("#advOut");if(el)el.innerHTML=mdLite(text)}}); advLocal={running:false,text:r.text,finished:new Date().toISOString()}; }
+  catch(e){ advLocal={running:false,text:(e&&e.text)||"",error:e&&e.code==="not_granted"?"Du hast die Anfrage an Claude nicht erlaubt.":"Die Analyse konnte nicht erstellt werden."}; }
+  render();
+}
+function vAdvice(){
+  const server=store.mode==="server";
+  if(server&&!adv.loaded){ loadAdvice().then(()=>{ if(currentView()==="analyse") render(); }); }
+  if(!server&&!HAS_CLAUDE) return "";
+  if(server&&adv.loaded&&!adv.enabled) return `<section class="card"><h2>KI-Depotanalyse <small>optional</small></h2>
+    <p class="note">Claude kann dein Depot mit aktuellen Nachrichten aus dem Internet analysieren und Empfehlungen für jede Aktie und jeden ETF geben. Dafür brauchst du einen eigenen API-Schlüssel von <a href="https://console.anthropic.com/" target="_blank" rel="noopener">console.anthropic.com</a>. Trag ihn in Home Assistant unter Einstellungen → Add-ons → Mein Depot → Konfiguration bei „anthropic_api_key“ ein und starte das Add-on neu. Eine Analyse kostet je nach Depotgröße und Recherche etwa 0,20 bis 1 €.</p></section>`;
+  const st=server?adv:(advLocal||{});
+  return `<section class="card"><h2>KI-Depotanalyse <small>${server?"mit aktuellen Nachrichten aus dem Internet":"ohne aktuelle Nachrichten"}</small></h2>
+    <div class="row" style="margin-bottom:10px"><button class="primary" data-act="advice" ${st.running?"disabled":""}>${st.running?"Analyse läuft, das dauert 1 bis 3 Minuten …":st.text?"Neue Analyse erstellen":"KI-Depotanalyse erstellen"}</button>
+    ${st.finished?`<span class="small muted">Letzte Analyse: ${esc(fmtTime(new Date(st.finished)))}</span>`:""}</div>
+    ${st.error?`<div class="banner" style="margin-bottom:10px"><p class="small">${esc(st.error)}</p></div>`:""}
+    ${st.text?`<div id="advOut" style="max-width:85ch">${mdLite(st.text)}</div>`:st.running?`<div id="advOut" class="muted small">Claude recherchiert …</div>`:`<p class="note">Claude bekommt deine Positionen, Kurse, Trends und Steuersituation und schreibt eine Einschätzung mit Empfehlung für jede Aktie und jeden ETF.</p>`}
+    ${(st.sources||[]).length?`<details style="margin-top:10px"><summary class="small muted">Quellen (${st.sources.length})</summary><ul class="small">${st.sources.map(s=>`<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title||s.url)}</a></li>`).join("")}</ul></details>`:""}
+    <p class="note" style="margin-top:10px">Die Analyse ist eine Entscheidungshilfe und keine Anlageberatung.</p></section>`;
+}
+
 function vAnalysis(C){
   const tot=C.tot.value||1;
   const rows=C.pos.map(p=>{const M=metrics(p);const w=p.value/tot;return {p,M,w,S:signalsFor(p,M,w)}});
   const fmtC=v=>v==null?`<span class="muted">–</span>`:`<span class="${v>=0?"up-t":"down-t"}">${pct(v)}</span>`;
-  return `${sampleBanner()}
+  return `${sampleBanner()}${vRecommendations(C,rows)}${vAdvice()}
   <section class="card"><h2>Depot-Check <small>Risiken und Steuer-Chancen</small></h2>
     <div style="display:grid;gap:10px">${depotHints(C).map(([t,h,txt])=>`<div style="display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start"><span class="pill ${t}">${esc(h)}</span><span class="note" style="color:var(--fg)">${esc(txt)}</span></div>`).join("")}</div>
   </section>
@@ -848,7 +975,7 @@ function doImport(){
     }
   });
   importCtx=null; toast(`${added} importiert${skipped?`, ${skipped} übersprungen (schon vorhanden)`:""}${priced?`, ${priced} Kurse aktualisiert`:""}.`);
-  location.hash="#uebersicht"; render();
+  location.hash="#uebersicht"; render(); autoQuotes();
 }
 function handleFile(file){
   if(!file) return; const fr=new FileReader();
@@ -914,6 +1041,7 @@ document.addEventListener("click", async e=>{
     mutate(s=>{for(const l of lines){const p=l.split(/[;\t]/);const isin=findIsin((p[0]||"").toUpperCase());const v=parseNum(p[1]);if(isin&&v>0){(s.sec[isin]=s.sec[isin]||{name:isin,kind:"aktie"});s.sec[isin].price=v;s.sec[isin].priceDate=todayISO();addHist(s.sec[isin],todayISO(),v);n++}}},{keepSample:true}); toast(`${n} Kurse übernommen.`); }
   if(a==="ai") askClaude(b.dataset.isin);
   if(a==="quotes") fetchQuotes(true);
+  if(a==="advice") startAdvice();
   if(a==="do-import") doImport();
   if(a==="cancel-import"){ importCtx=null; render(); }
   if(a==="backup"){ const data=JSON.stringify(S,null,1); const fn=`depot-sicherung-${todayISO()}.json`;
