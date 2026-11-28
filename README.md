@@ -7,7 +7,7 @@ und Import der CSV-Exporte der ING. Aktien und ETFs werden getrennt dargestellt.
 ## Installation
 
 1. In Home Assistant **Einstellungen → Add-ons → Add-on-Store** öffnen.
-2. Oben rechts im Menü (⋮) **Repositories** wählen und die Adresse dieses Repositories eintragen.
+2. Oben rechts im Menü (⋮) **Repositories** wählen und die Adresse `https://github.com/5wqrtcbd7s-blip/depot-addon` eintragen.
 3. Im Store erscheint **Mein Depot**. Öffnen, **Installieren** und danach **Starten**.
 4. **In Seitenleiste anzeigen** einschalten. Die App heißt dort „Depot“.
 

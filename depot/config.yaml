@@ -2,7 +2,7 @@ name: Mein Depot
 version: "0.1.0"
 slug: mein_depot
 description: Depotverwaltung mit Gewinn/Verlust, Dividenden, Steuern, Analyse und ING-Import
-url: https://github.com/OWNER/REPO
+url: https://github.com/5wqrtcbd7s-blip/depot-addon
 arch:
   - aarch64
   - amd64
