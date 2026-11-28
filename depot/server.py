@@ -4,6 +4,7 @@ Serves the single-page app, keeps the portfolio in /data/depot.json
 (included in Home Assistant backups) and fetches quotes from Yahoo Finance.
 Only the Python standard library is used.
 """
+import http.cookiejar
 import json
 import os
 import threading
@@ -11,6 +12,7 @@ import re
 import tempfile
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +21,7 @@ PORT = int(os.environ.get("PORT", "8099"))
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 STATE_FILE = os.path.join(DATA_DIR, "depot.json")
 SYMBOL_FILE = os.path.join(DATA_DIR, "symbols.json")
+HIST_DIR = os.path.join(DATA_DIR, "hist")
 APP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
 ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -119,10 +122,78 @@ def _write_atomic(path, text):
     os.replace(tmp, path)
 
 
+_cookies = http.cookiejar.CookieJar()
+_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cookies))
+_yahoo = {"crumb": None, "blocked_until": 0.0, "last": 0.0}
+_yahoo_lock = threading.Lock()
+
+
+class YahooBlocked(Exception):
+    pass
+
+
+def _http(url, timeout=15):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json,text/plain,*/*",
+                                               "Accept-Language": "de-DE,de;q=0.9,en;q=0.8"})
+    with _opener.open(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def _yahoo_json(url):
+    """Yahoo request with cookie + crumb, one at a time, and a 30-minute pause after HTTP 429."""
+    with _yahoo_lock:
+        if time.time() < _yahoo["blocked_until"]:
+            raise YahooBlocked("Yahoo Finance pausiert bis %s" % datetime.fromtimestamp(_yahoo["blocked_until"]).strftime("%H:%M"))
+        wait = 1.5 - (time.time() - _yahoo["last"])
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            if not _yahoo["crumb"]:
+                try:
+                    _http("https://fc.yahoo.com/", timeout=10)
+                except Exception:
+                    pass  # only needed for the cookie, usually answers 404
+                _yahoo["crumb"] = _http("https://query2.finance.yahoo.com/v1/test/getcrumb", timeout=10).strip() or None
+            sep = "&" if "?" in url else "?"
+            full = url + (sep + "crumb=" + urllib.parse.quote(_yahoo["crumb"]) if _yahoo["crumb"] else "")
+            return json.loads(_http(full))
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                _yahoo["blocked_until"] = time.time() + 1800
+                raise YahooBlocked("Yahoo Finance: zu viele Anfragen, Pause 30 Minuten")
+            if e.code in (401, 403):
+                _yahoo["crumb"] = None
+            raise
+        finally:
+            _yahoo["last"] = time.time()
+
+
 def _get_json(url):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        return json.loads(r.read().decode("utf-8"))
+    return _yahoo_json(url)
+
+
+def _num(v):
+    """Tradegate mixes JSON numbers and German strings like "1.234,56"."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = str(v).strip().replace(".", "").replace(",", ".") if "," in str(v) else str(v).strip()
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def tradegate(isin):
+    """Live EUR quote from Tradegate (no key, one small request)."""
+    data = json.loads(_http("https://www.tradegatebsx.com/refresh.php?isin=" + isin, timeout=10))
+    last = _num(data.get("last")) or _num(data.get("bid"))
+    if not last:
+        return None
+    now = datetime.now(timezone.utc)
+    return {"price": last, "prev": _num(data.get("close")), "date": now.astimezone().strftime("%Y-%m-%d"),
+            "time": now.isoformat(), "currency": "EUR", "source": "Tradegate"}
 
 
 def _candidates(isin):
@@ -167,31 +238,66 @@ def _chart(symbol):
             "time": datetime.fromtimestamp(when, timezone.utc).isoformat() if when else None, "hist": hist}
 
 
-def quote(isin):
-    hit = _quote_cache.get(isin)
-    if hit and time.time() - hit[0] < 900:
-        return hit[1]
+def _yahoo_quote(isin):
     symbols = _read_json(SYMBOL_FILE, {})
-    tried = []
     order = ([symbols[isin]] if isin in symbols else []) + [s for s in _candidates(isin) if s != symbols.get(isin)]
-    fallback = None
-    for sym in order[:6]:
+    for sym in order[:4]:
         try:
             q = _chart(sym)
-        except Exception as e:  # try the next listing
-            tried.append("%s: %s" % (sym, e))
+        except YahooBlocked:
+            raise
+        except Exception:
             continue
-        if not q["price"]:
-            continue
-        if q["currency"] == "EUR":
-            symbols[isin] = sym
-            _write_atomic(SYMBOL_FILE, json.dumps(symbols))
-            _quote_cache[isin] = (time.time(), q)
+        if q["price"] and q["currency"] == "EUR":
+            if symbols.get(isin) != sym:
+                symbols[isin] = sym
+                _write_atomic(SYMBOL_FILE, json.dumps(symbols))
             return q
-        fallback = fallback or q
-    if fallback:
-        return {"error": "Kein Euro-Kurs gefunden (nur %s)" % fallback["currency"], "symbol": fallback["symbol"]}
-    return {"error": "Kein Kurs gefunden", "tried": tried}
+    return None
+
+
+def history(isin):
+    """12-month daily history from Yahoo, fetched at most once per day per security."""
+    path = os.path.join(HIST_DIR, isin + ".json")
+    cached = _read_json(path, None)
+    today = datetime.now().strftime("%Y-%m-%d")
+    if cached and cached.get("fetched") == today:
+        return cached.get("hist", [])
+    try:
+        q = _yahoo_quote(isin)
+    except YahooBlocked:
+        q = None
+    if q and q.get("hist"):
+        _write_atomic(path, json.dumps({"fetched": today, "symbol": q["symbol"], "hist": q["hist"]}))
+        return q["hist"]
+    return cached.get("hist", []) if cached else []
+
+
+def quote(isin, with_hist=False):
+    hit = _quote_cache.get(isin)
+    if hit and time.time() - hit[0] < 300 and not with_hist:
+        return hit[1]
+    q, errors = None, []
+    try:
+        q = tradegate(isin)
+    except Exception as e:
+        errors.append("Tradegate: %s" % e)
+    if not q:
+        try:
+            yq = _yahoo_quote(isin)
+            if yq:
+                q = {k: yq[k] for k in ("price", "prev", "date", "time", "currency", "symbol")}
+                q["source"] = "Yahoo Finance"
+        except Exception as e:
+            errors.append(str(e))
+    if not q:
+        return {"error": "Kein Kurs gefunden", "details": errors}
+    try:
+        q["hist"] = history(isin) if with_hist else []
+    except Exception:
+        q["hist"] = []
+    _quote_cache[isin] = (time.time(), {**q, "hist": []})
+    return q
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -225,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not ISIN_RE.match(isin):
                     return self._send(400, json.dumps({"error": "Ungültige ISIN"}))
                 try:
-                    q = quote(isin)
+                    q = quote(isin, (urllib.parse.parse_qs(path.query).get("hist") or ["0"])[0] == "1")
                 except Exception as e:
                     q = {"error": str(e)}
                 return self._send(502 if "error" in q else 200, json.dumps(q))

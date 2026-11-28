@@ -19,9 +19,9 @@ und Import der CSV-Exporte der ING. Aktien und ETFs werden getrennt dargestellt.
 
 ## Kurse
 
-Mit **Kurse live abrufen** (unter Positionen) holt das Add-on aktuelle Kurse und den Kursverlauf der
-letzten 12 Monate von Yahoo Finance, bevorzugt in Euro von Xetra oder deutschen Börsenplätzen.
-Beim Öffnen und danach alle 15 Minuten passiert das automatisch. Die Yahoo-Schnittstelle ist inoffiziell und kann sich ändern.
+Aktuelle Kurse in Euro kommen von Tradegate, beim Öffnen und danach alle 15 Minuten automatisch
+(oder per **Kurse live abrufen** unter Positionen). Den Kursverlauf der letzten 12 Monate für die Trendsignale
+holt das Add-on einmal täglich von Yahoo Finance. Beide Schnittstellen sind inoffiziell und können sich ändern.
 
 ## KI-Depotanalyse (optional)
 

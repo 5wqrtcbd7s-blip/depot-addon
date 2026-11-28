@@ -292,11 +292,13 @@ let quoteBusy=false;
 async function fetchQuotes(manual){
   if(store.mode!=="server"||quoteBusy) return; const isins=compute().pos.map(p=>p.isin); if(!isins.length) return;
   quoteBusy=true; render(); let ok=0, fail=[]; const res={};
-  for(const isin of isins){ try{ const r=await fetch("api/quote?isin="+encodeURIComponent(isin)); const j=await r.json(); if(r.ok&&j.price>0) {res[isin]=j;ok++} else fail.push(secOf(isin).name) }catch(e){fail.push(secOf(isin).name)} }
+  const today=todayISO();
+  for(const isin of isins){ const needHist=secOf(isin).histFetched!==today;
+    try{ const r=await fetch(`api/quote?isin=${encodeURIComponent(isin)}&hist=${needHist?1:0}`); const j=await r.json(); if(r.ok&&j.price>0) {res[isin]=j;ok++} else fail.push(secOf(isin).name) }catch(e){fail.push(secOf(isin).name)} }
   quoteBusy=false;
   mutate(st=>{ for(const [isin,q] of Object.entries(res)){ const sec=st.sec[isin]||(st.sec[isin]={name:isin,kind:guessKind("",isin)});
-    (q.hist||[]).forEach(x=>addHist(sec,x.d,x.p)); sec.price=q.price; sec.priceDate=q.date; sec.symbol=q.symbol; sec.prev=q.prev||null; sec.quoteTime=q.time||new Date().toISOString(); } if(ok) st.lastQuotes=todayISO(); },{keepSample:true});
-  if(manual) toast(`${ok} Kurse aktualisiert${fail.length?`, keine Kurse für: ${fail.slice(0,3).join(", ")}${fail.length>3?" …":""}`:""}.`);
+    (q.hist||[]).forEach(x=>addHist(sec,x.d,x.p)); sec.price=q.price; sec.priceDate=q.date; sec.symbol=q.symbol; sec.prev=q.prev||null; sec.quoteTime=q.time||new Date().toISOString(); sec.quoteSource=q.source||""; if((q.hist||[]).length) sec.histFetched=today; } if(ok) st.lastQuotes=todayISO(); },{keepSample:true});
+  if(manual||(!ok&&fail.length)) toast(`${ok} Kurse aktualisiert${fail.length?`, keine Kurse für: ${fail.slice(0,3).join(", ")}${fail.length>3?" …":""}`:""}.`);
 }
 /* Live mode: refresh on open and every 15 minutes while the page is visible and nobody is typing. */
 let quoteTimer=null;
