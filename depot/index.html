@@ -1150,7 +1150,8 @@ function reconcile(){
     const raw=qtyAt(isin,B.date,null,true), need=Math.round((want-raw)*1e6)/1e6, corrs=S.tx.filter(t=>t.isin===isin&&t.src==="Bestandsabgleich");
     if(!want&&!have&&!corrs.length) continue; const ok=Math.abs(diff)<1e-4;
     // corrections are "messy" when there is more than one, or when one exists although none (or a different one) is needed
-    const messy=corrs.length>1||(corrs.length===1&&(Math.abs(need)<1e-4||Math.abs((corrs[0].type==="buy"?1:-1)*corrs[0].qty-need)>1e-4));
+    const badPrice=corrs.some(t=>t.type==="buy"&&Math.abs(t.price-startPrice(isin))>Math.max(0.01,startPrice(isin)*0.001));
+    const messy=badPrice||corrs.length>1||(corrs.length===1&&(Math.abs(need)<1e-4||Math.abs((corrs[0].type==="buy"?1:-1)*corrs[0].qty-need)>1e-4));
     const first=S.tx.filter(t=>t.isin===isin&&t.type!=="div"&&t.src!=="Bestandsabgleich").map(t=>t.date).sort()[0];
     rows.push({isin,name:secOf(isin).name,want,have,diff,ok,need,corrs:corrs.length,messy,split:detectSplit(isin,B.date,diff),first}); }
   return rows.sort((a,b)=>a.ok-b.ok||a.name.localeCompare(b.name));
@@ -1163,7 +1164,7 @@ function vReconcile(){
   const bad=R.filter(r=>!r.ok||r.split||r.messy); const messy=R.filter(r=>r.messy).length;
   const act=r=>{ const out=[];
     if(r.split) out.push(`<div style="margin-bottom:6px"><button data-act="rec-split" data-isin="${esc(r.isin)}">Aktiensplit 1:${r.split.k} anwenden</button><span class="isin">Der Kurs fällt zwischen ${esc(fmtDate(r.split.from))} und ${esc(fmtDate(r.split.date))} auf etwa ${({2:"die Hälfte",3:"ein Drittel",4:"ein Viertel",5:"ein Fünftel",10:"ein Zehntel",20:"ein Zwanzigstel"})[r.split.k]||"1/"+r.split.k}. Ältere Stückzahlen werden mal ${r.split.k} gerechnet${Math.abs(r.split.rest)<1e-4?", danach stimmt der Bestand":""}.</span></div>`);
-    if(r.ok&&r.messy) out.push(`<span class="down-t">Stimmt nur durch ${r.corrs} Korrekturbuchungen.</span> <span class="isin">${Math.abs(r.need)<1e-4?"Die Abrechnungen allein stimmen schon, die Korrekturen sind überflüssig.":`Nötig ist nur eine Korrektur von ${r.need>0?"+":""}${fmtQ.format(r.need)} Stück.`}</span>`);
+    if(r.ok&&r.messy) out.push(`<span class="down-t">${r.corrs>1?`Stimmt nur durch ${r.corrs} Korrekturbuchungen.`:"Korrektur mit falschem Kurs."}</span> <span class="isin">${Math.abs(r.need)<1e-4?"Die Abrechnungen allein stimmen schon, die Korrekturen sind überflüssig.":`Nötig ist nur eine Korrektur von ${r.need>0?"+":""}${fmtQ.format(r.need)} Stück.`}</span>`);
     else if(r.ok&&r.corrs) out.push(`<span class="up-t">Stimmt</span> <span class="isin">mit Korrektur ${r.need>0?"+":""}${fmtQ.format(r.need)} Stück (Abrechnung fehlt)</span>`);
     else if(r.ok) out.push(`<span class="up-t">Stimmt</span>`);
     else if(r.need>0) out.push(`<button data-act="rec-start" data-isin="${esc(r.isin)}">${fmtQ.format(r.need)} Stück als Anfangsbestand buchen</button><span class="isin">Es fehlen Kaufabrechnungen${r.first?` vor dem ${esc(fmtDate(r.first))}`:""}.</span>`);
@@ -1171,15 +1172,20 @@ function vReconcile(){
     return out.join(""); };
   return `<section class="card"><h2>Bestandsabgleich <small>ING-Depotbestand vom ${esc(fmtDate(S.bestand.date))}: ${bad.length?`${bad.length} von ${R.length} Positionen brauchen einen Blick`:`alle ${R.length} Positionen stimmen`}</small></h2>
   <p class="note">Verglichen werden die Stückzahlen laut ING mit der Summe deiner gebuchten Käufe und Verkäufe bis zu diesem Tag. Am genauesten wird es, wenn du die fehlenden Abrechnungen als PDF nachimportierst. Die Knöpfe sind die schnelle Lösung: Ein Anfangsbestand wird zum Einstandskurs der ING einen Tag vor der ersten Buchung angelegt, das Ausbuchen geschieht zum Einstandskurs ohne Gewinn.</p>
-  ${messy?`<div class="banner" style="margin-bottom:12px"><p><strong>${messy} Positionen haben überflüssige oder doppelte Korrekturen.</strong> Das passiert, wenn nach einer Korrektur noch Abrechnungen nachgeladen werden. Die App ersetzt sie durch höchstens eine Korrektur pro Position, die genau die noch fehlenden Stücke ausgleicht.</p><button class="primary" data-act="rec-clean">Korrekturen bereinigen</button></div>`:""}
+  ${messy?`<div class="banner" style="margin-bottom:12px"><p><strong>${messy} Positionen haben überflüssige, doppelte oder falsch bewertete Korrekturen.</strong> Das passiert, wenn nach einer Korrektur noch Abrechnungen nachgeladen werden. Fehlende Käufe von schon verkauften Positionen bewertet die App jetzt mit dem ersten bekannten Kurs statt mit 0 €. Die App ersetzt sie durch höchstens eine Korrektur pro Position, die genau die noch fehlenden Stücke ausgleicht.</p><button class="primary" data-act="rec-clean">Korrekturen bereinigen</button></div>`:""}
   <div class="tbl-wrap"><table><thead><tr><th>Wertpapier</th><th class="r">Laut ING</th><th class="r">Laut Buchungen</th><th class="r">Differenz</th><th>Vorschlag</th></tr></thead><tbody>
   ${R.map(r=>`<tr><td><span class="nm">${esc(r.name)}</span><span class="isin">${esc(r.isin)}</span></td><td class="r">${fmtQ.format(r.want)}</td><td class="r">${fmtQ.format(r.have)}</td>
     <td class="r ${r.ok?"":"down-t"}">${r.ok?"":(r.diff>0?"+":"")+fmtQ.format(r.diff)}</td><td class="small">${act(r)}</td></tr>`).join("")}
   </tbody></table></div></section>`;
 }
+function startPrice(isin){ // best guess for a missing early purchase: ING average cost if still held, else the earliest known trade price
+  const cost=S.bestand?.items?.[isin]?.cost; if(cost>0) return cost;
+  const t=S.tx.filter(t=>t.isin===isin&&(t.type==="buy"||t.type==="sell")&&t.price>0&&t.src!=="Bestandsabgleich").sort((a,b)=>a.date<b.date?-1:1)[0];
+  return t?t.price:(secOf(isin).price||0);
+}
 function correctionFor(s,r){ // one transaction that closes the remaining gap after removing old corrections
   if(Math.abs(r.need)<1e-4) return null; const B=s.bestand, cost=B.items[r.isin]?.cost;
-  if(r.need>0) return {id:uid(),date:r.first?dayBefore(r.first):B.date,type:"buy",isin:r.isin,name:r.name,qty:r.need,price:cost>0?cost:(secOf(r.isin).price||0),fees:0,tax:0,amount:0,src:"Bestandsabgleich"};
+  if(r.need>0) return {id:uid(),date:r.first?dayBefore(r.first):B.date,type:"buy",isin:r.isin,name:r.name,qty:r.need,price:startPrice(r.isin),fees:0,tax:0,amount:0,src:"Bestandsabgleich"};
   const lots=s.tx.filter(t=>t.isin===r.isin&&t.type==="buy"&&t.src!=="Bestandsabgleich"), q=lots.reduce((a,t)=>a+t.qty,0);
   const avg=q?lots.reduce((a,t)=>a+t.qty*t.price+(t.fees||0),0)/q:(cost||0);
   return {id:uid(),date:B.date,type:"sell",isin:r.isin,name:r.name,qty:-r.need,price:avg,fees:0,tax:0,amount:0,src:"Bestandsabgleich"};
@@ -1204,7 +1210,7 @@ function recAction(a,isin){
 }
 
 /* ---------- Echte Rendite (geldgewichtet) und Vergleich mit einem Index ---------- */
-const BENCHES={"IE00B4L5Y983":"MSCI World (iShares Core)","IE00B6R52259":"MSCI ACWI (iShares)","IE00B5BMR087":"S&P 500 (iShares Core)","DE0005933931":"DAX (iShares Core)","IE00B53SL495":"Nasdaq-100 (Invesco)","IE00BK5BQT80":"FTSE All-World (Vanguard)"};
+const BENCHES={"IE00B4L5Y983":"MSCI World (iShares Core)","IE00B6R52259":"MSCI ACWI (iShares)","IE00B5BMR087":"S&P 500 (iShares Core)","DE0005933931":"DAX (iShares Core)","IE00BMFKG444":"Nasdaq-100 (Xtrackers)","IE00BK5BQT80":"FTSE All-World (Vanguard)"};
 const benchCache={}; let benchBusy=false;
 function cashflows(){ // pre-tax flows from the investor's view: money in is negative, money out positive
   const f=[];
@@ -1233,7 +1239,7 @@ function performance(C){
   const all=[...flows,{d:today,v:end}];
   const inflow=-flows.filter(f=>f.v<0).reduce((a,f)=>a+f.v,0), outflow=flows.filter(f=>f.v>0).reduce((a,f)=>a+f.v,0);
   const P={start:flows[0].d,years:yearsBetween(flows[0].d,today),irr:xirr(all),gain:end+outflow-inflow,inflow,outflow,end,
-    estimated:flows.filter(f=>f.src==="Bestandsabgleich"||f.src==="ING Depotbestand").length};
+    estimated:flows.filter(f=>f.src==="Bestandsabgleich"||f.src==="ING Depotbestand").length, zero:S.tx.filter(t=>t.type==="buy"&&!(t.price>0)).length};
   const bi=S.settings.bench||"IE00B4L5Y983", h=benchCache[bi];
   if(h&&h.length){
     let units=0; const curve=[]; let net=0;
@@ -1271,7 +1277,7 @@ function perfChart(P){
   g+=`<circle cx="${X(t1)}" cy="${Y(pts.at(-1).b)}" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2" data-tip="Index-Depot heute\n${esc(eur(pts.at(-1).b))}"/>`;
   pts.forEach((p,i)=>{const xa=X(new Date(p.d).getTime()), xb=i<pts.length-1?X(new Date(pts[i+1].d).getTime()):xa+2;g+=`<rect x="${xa}" y="${pt}" width="${Math.max(xb-xa,1)}" height="${H-pt-pb}" fill="transparent" data-tip="${esc(fmtDate(p.d))}\nIndex-Depot: ${esc(eur(p.b))}\nNetto eingezahlt: ${esc(eur(p.n))}"/>`});
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Vergleich mit dem Index">${g}</svg>
-  <ul class="legend" style="flex-direction:row;flex-wrap:wrap;gap:16px;margin-top:8px"><li><span class="sw" style="background:var(--s1)"></span>Gleiche Zahlungen in ${esc(B.name)}</li><li><span class="sw" style="background:var(--fg-2)"></span>Netto eingezahlt</li><li><span class="sw" style="background:var(--accent);border-radius:50%"></span>Dein Depot heute</li></ul>`;
+  <div class="small muted" style="display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px"><span><span class="sw" style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--s1);margin-right:6px"></span>Gleiche Zahlungen in ${esc(B.name)}</span><span><span style="display:inline-block;width:14px;border-top:2px dashed var(--fg-2);margin-right:6px;vertical-align:middle"></span>Netto eingezahlt</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent);margin-right:6px"></span>Dein Depot heute</span></div>`;
 }
 function vPerformance(C){
   const P=performance(C); if(!P) return "";
@@ -1284,9 +1290,10 @@ function vPerformance(C){
     <div class="tile"><span class="lbl">Index pro Jahr</span><span class="val">${B?irr(B.irr):"…"}</span><span class="sub">${B?`gleiche Zahlungen, heute ${esc(eur(B.end))}`:store.mode==="server"?"Kursverlauf wird geladen":"nur im Home-Assistant-Add-on"}</span></div>
     <div class="tile"><span class="lbl">Unterschied</span><span class="val ${diff==null?"":diff>=0?"up-t":"down-t"}">${diff==null?"–":(diff>=0?"+":"")+fmtP.format(diff).replace(/\s?%/," Pp.")}</span><span class="sub">${diff==null?"":diff>=0?"besser als der Index":"schlechter als der Index"}${B?` · ${esc(eurS(P.end-B.end))}`:""}</span></div>
   </div>
+  ${P.zero?`<div class="banner" style="margin-bottom:12px"><p><strong>${P.zero===1?"Ein Kauf hat":P.zero+" Käufe haben"} einen Kurs von 0 €.</strong> Dadurch wirkt die Rendite viel zu hoch. Unter <a href="#import">ING-Import</a> im Bestandsabgleich auf „Korrekturen bereinigen“ drücken.</p></div>`:""}
   <label class="small" style="font-weight:600;color:var(--fg-2)">Vergleichsindex&nbsp;<select id="benchSel">${opt}</select></label>
   ${B?perfChart(P):""}
-  <p class="note">Die Rendite pro Jahr berücksichtigt, wann wie viel Geld ein- und ausgeflossen ist (interner Zinsfuß). Käufe zählen als Einzahlung, Verkäufe und Dividenden als Auszahlung, der heutige Depotwert als Endwert. Für den Vergleich investiert die App jede Zahlung am selben Tag in einen ETF auf den Index und zieht Verkäufe und Dividenden dort wieder ab. Gebühren sind enthalten, Steuern nicht.${P.estimated?` <strong>${P.estimated} Buchungen sind Schätzungen</strong> aus Depotbestand oder Bestandsabgleich, mit echten Abrechnungen wird die Rendite genauer.`:""}</p>
+  <p class="note">Die Rendite pro Jahr berücksichtigt, wann wie viel Geld ein- und ausgeflossen ist (interner Zinsfuß). Käufe zählen als Einzahlung, Verkäufe und Dividenden als Auszahlung, der heutige Depotwert als Endwert. Für den Vergleich investiert die App jede Zahlung am selben Tag in einen ETF auf den Index und zieht Verkäufe und Dividenden dort wieder ab. Gebühren sind enthalten, Steuern nicht.${P.estimated?` <strong>${P.estimated===1?"Eine Buchung ist eine Schätzung":P.estimated+" Buchungen sind Schätzungen"}</strong> aus Depotbestand oder Bestandsabgleich, mit echten Abrechnungen wird die Rendite genauer.`:""}</p>
   </section>`;
 }
 

@@ -1,3 +1,7 @@
+## 0.5.1
+- Korrekturkäufe für schon verkaufte Positionen werden mit dem ersten bekannten Kurs statt mit 0 € angelegt. „Korrekturen bereinigen“ repariert bestehende 0-€-Korrekturen.
+- Nasdaq-100-Vergleich über den Xtrackers-ETF.
+
 ## 0.5.0
 - Neue Karte „Echte Rendite“ in der Übersicht: Rendite pro Jahr nach dem internen Zinsfuß, berücksichtigt alle Käufe, Verkäufe und Dividenden mit Datum.
 - Vergleich mit einem Index (MSCI World, ACWI, S&P 500, DAX, Nasdaq-100 oder FTSE All-World): Die App legt jede Zahlung am selben Tag in einen Index-ETF an und zeigt, was daraus geworden wäre, mit Verlaufsdiagramm.
