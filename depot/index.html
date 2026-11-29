@@ -1129,8 +1129,8 @@ function handleFiles(list){
 
 /* ---------- Bestandsabgleich: ING-Depotbestand vs. gebuchte Käufe und Verkäufe ---------- */
 const SPLIT_FACTORS=[10,2,3,4,5,20,8,15,25,30,40,50]; // most common first
-function qtyAt(isin,date,split){ // net shares from buys/sells up to date; optional split {date,k} applied to earlier trades
-  let q=0; for(const t of S.tx){ if(t.isin!==isin||(t.type!=="buy"&&t.type!=="sell")||(t.date>date&&t.src!=="ING Depotbestand")) continue;
+function qtyAt(isin,date,split,noCorr){ // net shares from buys/sells up to date; optional split {date,k} applied to earlier trades
+  let q=0; for(const t of S.tx){ if(t.isin!==isin||(t.type!=="buy"&&t.type!=="sell")||(t.date>date&&t.src!=="ING Depotbestand")||(noCorr&&t.src==="Bestandsabgleich")) continue;
     const f=split&&t.date<split.date?split.k:1; q+=(t.type==="buy"?1:-1)*t.qty*f; } return Math.round(q*1e6)/1e6; }
 function detectSplit(isin,date,diff){
   const tr=S.tx.filter(t=>t.isin===isin&&(t.type==="buy"||t.type==="sell")&&t.price>0&&t.date<=date&&t.src!=="Bestandsabgleich"&&t.src!=="ING Depotbestand").sort((a,b)=>a.date<b.date?-1:1);
@@ -1146,9 +1146,12 @@ function reconcile(){
   const isins=new Set([...Object.keys(B.items),...S.tx.filter(t=>t.type==="buy"||t.type==="sell").map(t=>t.isin)]);
   const rows=[];
   for(const isin of isins){ const want=B.items[isin]?.qty??0, have=qtyAt(isin,B.date), diff=Math.round((want-have)*1e6)/1e6;
-    if(!want&&!have) continue; const ok=Math.abs(diff)<1e-4;
-    const first=S.tx.filter(t=>t.isin===isin&&t.type!=="div").map(t=>t.date).sort()[0];
-    rows.push({isin,name:secOf(isin).name,want,have,diff,ok,split:detectSplit(isin,B.date,diff),first}); }
+    const raw=qtyAt(isin,B.date,null,true), need=Math.round((want-raw)*1e6)/1e6, corrs=S.tx.filter(t=>t.isin===isin&&t.src==="Bestandsabgleich");
+    if(!want&&!have&&!corrs.length) continue; const ok=Math.abs(diff)<1e-4;
+    // corrections are "messy" when there is more than one, or when one exists although none (or a different one) is needed
+    const messy=corrs.length>1||(corrs.length===1&&(Math.abs(need)<1e-4||Math.abs((corrs[0].type==="buy"?1:-1)*corrs[0].qty-need)>1e-4));
+    const first=S.tx.filter(t=>t.isin===isin&&t.type!=="div"&&t.src!=="Bestandsabgleich").map(t=>t.date).sort()[0];
+    rows.push({isin,name:secOf(isin).name,want,have,diff,ok,need,corrs:corrs.length,messy,split:detectSplit(isin,B.date,diff),first}); }
   return rows.sort((a,b)=>a.ok-b.ok||a.name.localeCompare(b.name));
 }
 function dayBefore(d){const x=new Date(d+"T12:00:00");x.setDate(x.getDate()-1);return x.toISOString().slice(0,10)}
@@ -1156,21 +1159,37 @@ function vReconcile(){
   if(isSample) return "";
   const R=reconcile();
   if(!R) return `<section class="card"><h2>Bestandsabgleich</h2><p class="note">Importiere einmal den <strong>Depotbestand</strong> als CSV aus der ING-Depotübersicht. Dann vergleiche ich die Stückzahlen der ING mit deinen gebuchten Käufen und Verkäufen und zeige, wo etwas fehlt.</p></section>`;
-  const bad=R.filter(r=>!r.ok||r.split);
+  const bad=R.filter(r=>!r.ok||r.split||r.messy); const messy=R.filter(r=>r.messy).length;
   const act=r=>{ const out=[];
     if(r.split) out.push(`<div style="margin-bottom:6px"><button data-act="rec-split" data-isin="${esc(r.isin)}">Aktiensplit 1:${r.split.k} anwenden</button><span class="isin">Der Kurs fällt zwischen ${esc(fmtDate(r.split.from))} und ${esc(fmtDate(r.split.date))} auf etwa ${({2:"die Hälfte",3:"ein Drittel",4:"ein Viertel",5:"ein Fünftel",10:"ein Zehntel",20:"ein Zwanzigstel"})[r.split.k]||"1/"+r.split.k}. Ältere Stückzahlen werden mal ${r.split.k} gerechnet${Math.abs(r.split.rest)<1e-4?", danach stimmt der Bestand":""}.</span></div>`);
-    if(r.ok) out.push(`<span class="up-t">Stimmt</span>`);
-    else if(r.diff>0) out.push(`<button data-act="rec-start" data-isin="${esc(r.isin)}">${fmtQ.format(r.diff)} Stück als Anfangsbestand buchen</button><span class="isin">Es fehlen Kaufabrechnungen${r.first?` vor dem ${esc(fmtDate(r.first))}`:""}.</span>`);
-    else out.push(`<button data-act="rec-out" data-isin="${esc(r.isin)}">${fmtQ.format(-r.diff)} Stück ausbuchen</button><span class="isin">Es fehlt vermutlich eine Verkaufsabrechnung.</span>`);
+    if(r.ok&&r.messy) out.push(`<span class="down-t">Stimmt nur durch ${r.corrs} Korrekturbuchungen.</span> <span class="isin">${Math.abs(r.need)<1e-4?"Die Abrechnungen allein stimmen schon, die Korrekturen sind überflüssig.":`Nötig ist nur eine Korrektur von ${r.need>0?"+":""}${fmtQ.format(r.need)} Stück.`}</span>`);
+    else if(r.ok&&r.corrs) out.push(`<span class="up-t">Stimmt</span> <span class="isin">mit Korrektur ${r.need>0?"+":""}${fmtQ.format(r.need)} Stück (Abrechnung fehlt)</span>`);
+    else if(r.ok) out.push(`<span class="up-t">Stimmt</span>`);
+    else if(r.need>0) out.push(`<button data-act="rec-start" data-isin="${esc(r.isin)}">${fmtQ.format(r.need)} Stück als Anfangsbestand buchen</button><span class="isin">Es fehlen Kaufabrechnungen${r.first?` vor dem ${esc(fmtDate(r.first))}`:""}.</span>`);
+    else if(r.need<0) out.push(`<button data-act="rec-out" data-isin="${esc(r.isin)}">${fmtQ.format(-r.need)} Stück ausbuchen</button><span class="isin">Es fehlt vermutlich eine Verkaufsabrechnung.</span>`);
     return out.join(""); };
   return `<section class="card"><h2>Bestandsabgleich <small>ING-Depotbestand vom ${esc(fmtDate(S.bestand.date))}: ${bad.length?`${bad.length} von ${R.length} Positionen brauchen einen Blick`:`alle ${R.length} Positionen stimmen`}</small></h2>
   <p class="note">Verglichen werden die Stückzahlen laut ING mit der Summe deiner gebuchten Käufe und Verkäufe bis zu diesem Tag. Am genauesten wird es, wenn du die fehlenden Abrechnungen als PDF nachimportierst. Die Knöpfe sind die schnelle Lösung: Ein Anfangsbestand wird zum Einstandskurs der ING einen Tag vor der ersten Buchung angelegt, das Ausbuchen geschieht zum Einstandskurs ohne Gewinn.</p>
+  ${messy?`<div class="banner" style="margin-bottom:12px"><p><strong>${messy} Positionen haben überflüssige oder doppelte Korrekturen.</strong> Das passiert, wenn nach einer Korrektur noch Abrechnungen nachgeladen werden. Die App ersetzt sie durch höchstens eine Korrektur pro Position, die genau die noch fehlenden Stücke ausgleicht.</p><button class="primary" data-act="rec-clean">Korrekturen bereinigen</button></div>`:""}
   <div class="tbl-wrap"><table><thead><tr><th>Wertpapier</th><th class="r">Laut ING</th><th class="r">Laut Buchungen</th><th class="r">Differenz</th><th>Vorschlag</th></tr></thead><tbody>
   ${R.map(r=>`<tr><td><span class="nm">${esc(r.name)}</span><span class="isin">${esc(r.isin)}</span></td><td class="r">${fmtQ.format(r.want)}</td><td class="r">${fmtQ.format(r.have)}</td>
     <td class="r ${r.ok?"":"down-t"}">${r.ok?"":(r.diff>0?"+":"")+fmtQ.format(r.diff)}</td><td class="small">${act(r)}</td></tr>`).join("")}
   </tbody></table></div></section>`;
 }
+function correctionFor(s,r){ // one transaction that closes the remaining gap after removing old corrections
+  if(Math.abs(r.need)<1e-4) return null; const B=s.bestand, cost=B.items[r.isin]?.cost;
+  if(r.need>0) return {id:uid(),date:r.first?dayBefore(r.first):B.date,type:"buy",isin:r.isin,name:r.name,qty:r.need,price:cost>0?cost:(secOf(r.isin).price||0),fees:0,tax:0,amount:0,src:"Bestandsabgleich"};
+  const lots=s.tx.filter(t=>t.isin===r.isin&&t.type==="buy"&&t.src!=="Bestandsabgleich"), q=lots.reduce((a,t)=>a+t.qty,0);
+  const avg=q?lots.reduce((a,t)=>a+t.qty*t.price+(t.fees||0),0)/q:(cost||0);
+  return {id:uid(),date:B.date,type:"sell",isin:r.isin,name:r.name,qty:-r.need,price:avg,fees:0,tax:0,amount:0,src:"Bestandsabgleich"};
+}
+function cleanCorrections(){
+  const R=(reconcile()||[]).filter(r=>r.messy); let n=0;
+  mutate(s=>{ for(const r of R){ s.tx=s.tx.filter(t=>!(t.isin===r.isin&&t.src==="Bestandsabgleich")); const c=correctionFor(s,r); if(c) s.tx.push(c); n++; } });
+  toast(`Korrekturen bei ${n} Positionen bereinigt.`);
+}
 function recAction(a,isin){
+  if(a==="rec-clean") return cleanCorrections();
   const r=(reconcile()||[]).find(x=>x.isin===isin); if(!r) return;
   const B=S.bestand, cost=B.items[isin]?.cost;
   if(a==="rec-split"){ const {k,date}=r.split;
@@ -1178,12 +1197,9 @@ function recAction(a,isin){
       const sec=s.sec[isin]||(s.sec[isin]={name:isin,kind:"aktie"}); (sec.splits=sec.splits||[]).push({date,k});
       if(sec.hist) sec.hist=sec.hist.map(h=>h.d<date?{d:h.d,p:h.p/k}:h); });
     toast(`Split 1:${k} für ${r.name} angewendet.`); }
-  if(a==="rec-start"){ const d=r.first?dayBefore(r.first):B.date; const price=cost>0?cost:(secOf(isin).price||0);
-    mutate(s=>{ s.tx.push({id:uid(),date:d,type:"buy",isin,name:r.name,qty:r.diff,price,fees:0,tax:0,amount:0,src:"Bestandsabgleich"}); });
-    toast(`${fmtQ.format(r.diff)} Stück ${r.name} als Anfangsbestand gebucht.`); }
-  if(a==="rec-out"){ const C=compute(); const p=C.pos.find(x=>x.isin===isin); const price=p&&p.avg>0?p.avg:(cost||0);
-    mutate(s=>{ s.tx.push({id:uid(),date:B.date,type:"sell",isin,name:r.name,qty:-r.diff,price,fees:0,tax:0,amount:0,src:"Bestandsabgleich"}); });
-    toast(`${fmtQ.format(-r.diff)} Stück ${r.name} ausgebucht.`); }
+  if(a==="rec-start"||a==="rec-out"){
+    mutate(s=>{ s.tx=s.tx.filter(t=>!(t.isin===isin&&t.src==="Bestandsabgleich")); const c=correctionFor(s,r); if(c) s.tx.push(c); });
+    toast(r.need>0?`${fmtQ.format(r.need)} Stück ${r.name} als Anfangsbestand gebucht.`:r.need<0?`${fmtQ.format(-r.need)} Stück ${r.name} ausgebucht.`:`Korrekturen für ${r.name} entfernt.`); }
 }
 
 /* ---------- Render & events ---------- */
@@ -1248,7 +1264,7 @@ document.addEventListener("click", async e=>{
   if(a==="do-import") doImport();
   if(a==="cancel-import"){ importCtx=null; render(); }
   if(a==="do-pdf-import") doPdfImport();
-  if(a==="rec-split"||a==="rec-start"||a==="rec-out") recAction(a,b.dataset.isin);
+  if(a==="rec-split"||a==="rec-start"||a==="rec-out"||a==="rec-clean") recAction(a,b.dataset.isin);
   if(a==="cancel-pdf"){ pdfCtx=null; render(); }
   if(a==="backup"){ const data=JSON.stringify(S,null,1); const fn=`depot-sicherung-${todayISO()}.json`;
     try{ const dl=window.claude&&window.claude.use?await window.claude.use("downloads"):null; if(dl){await dl.save({filename:fn,data});return} }catch(err){ if(err&&err.code&&err.code!=="unavailable"){toast("Download abgebrochen.");return} }

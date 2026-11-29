@@ -1,3 +1,7 @@
+## 0.4.1
+- Bestandsabgleich erkennt überflüssige und doppelte Korrekturbuchungen und fasst sie per Knopf „Korrekturen bereinigen“ zu höchstens einer Korrektur pro Position zusammen.
+- Die Korrekturknöpfe ersetzen jetzt bestehende Korrekturen der Position, statt neue dazuzulegen.
+
 ## 0.4.0
 - Neuer Bestandsabgleich unter ING-Import: vergleicht die Stückzahlen aus dem ING-Depotbestand (CSV) mit allen gebuchten Käufen und Verkäufen und zeigt jede Abweichung.
 - Erkennt Aktiensplits an Kurssprüngen (z. B. NVIDIA und Broadcom 1:10) und rechnet ältere Buchungen auf Knopfdruck um.
