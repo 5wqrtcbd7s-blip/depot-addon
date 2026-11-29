@@ -1027,7 +1027,7 @@ function parseIngStatement(text){
   if(!r.isin) return {...r,skip:"Keine ISIN gefunden"};
   const nm=T.match(/Wertpapierbezeichnung\s+([^\n]+)/i); r.name=nm?nm[1].trim():r.isin;
   const q=T.match(/Nominale\s+(?:St(?:ü|ue)ck\s+)?([\d.,]+)/i)||T.match(/([\d.,]+)\s+St(?:ü|ue)ck/i); r.qty=q?num(q[1]):0;
-  const d=T.match(/(?:Ausf(?:ü|ue)hrungstag|Schlusstag|Handelstag)[^\n\d]*(\d{2}\.\d{2}\.\d{4})/i)||T.match(/(?:Zahltag|Valuta|Gutschrift am|Ex-Tag)[^\n\d]*(\d{2}\.\d{2}\.\d{4})/i)||T.match(/(\d{2}\.\d{2}\.\d{4})/);
+  const d=["Ausf(?:ü|ue)hrungstag","Schlusstag","Handelstag","Zahltag","Valuta","Gutschrift am","Ex-Tag"].reduce((m,l)=>m||T.match(new RegExp(l+"[^\\n\\d]*(\\d{2}\\.\\d{2}\\.\\d{4})","i")),null)||T.match(/(\d{2}\.\d{2}\.\d{4})/);
   r.date=d?parseDate(d[1]):null;
   // German taxes (Kapitalertragsteuer, Soli, Kirchensteuer); refunds are written with a minus sign
   for(const m of T.matchAll(/^(?:[^\n]*?)(Kapitalertrags?teuer|Solidarit(?:ä|ae)tszuschlag|Kirchensteuer)[^\n]*?EUR\s+(-?[\d.,]+-?)\s*$/gim)){
@@ -1036,11 +1036,13 @@ function parseIngStatement(text){
     const fx=T.match(/(?:Umg\.?\s*z\.?\s*Dev\.?-?Kurs|Devisenkurs|Umrechnungskurs)[^\n]*?\(?\s*([\d.,]+)\s*\)?[^\n]*?EUR\s+([\d.,]+)/i);
     const br=T.match(/Brutto\s+([A-Z]{3})\s+([\d.,]+)/i);
     if(br&&br[1].toUpperCase()==="EUR") r.amount=num(br[2]);
-    else if(fx) r.amount=num(fx[2]);
+    else if(br&&fx&&num(fx[1])>0) r.amount=Math.round(num(br[2])/num(fx[1])*100)/100; // gross in foreign currency / rate (the EUR line after the rate is already net of QuSt)
     else if(br) r.warn.push("Bruttobetrag nicht in Euro");
     if(!r.amount){const g=T.match(/(?:Ertrag|Aussch(?:ü|ue)ttung|Dividende)\s+EUR\s+([\d.,]+)/i); if(g) r.amount=num(g[1]);}
     const qs=T.match(/(?:QuSt|Quellensteuer)[^\n]*?([A-Z]{3})\s+([\d.,]+)\s*$/im);
-    if(qs){ r.qst=num(qs[2]); if(qs[1].toUpperCase()!=="EUR"){const rate=fx?num(fx[1]):0; r.qst=rate?r.qst/rate:0; if(!rate) r.warn.push("Quellensteuer nicht umrechenbar");} }
+    const qsEur=T.match(/(?:QuSt|Quellensteuer)[^\n]*?\(\s*EUR\s+([\d.,]+)\s*\)/i);
+    if(qsEur) r.qst=num(qsEur[1]);
+    else if(qs){ r.qst=num(qs[2]); if(qs[1].toUpperCase()!=="EUR"){const rate=fx?num(fx[1]):0; r.qst=rate?r.qst/rate:0; if(!rate) r.warn.push("Quellensteuer nicht umrechenbar");} }
     const net=amt(/(?:Gesamtbetrag|Endbetrag)\s+zu\s+Ihren\s+Gunsten\s+EUR\s+([\d.,]+)/i);
     if(!r.amount&&net) {r.amount=net+r.tax+r.qst; r.warn.push("Brutto aus Nettobetrag berechnet");}
     if(net&&r.amount&&Math.abs(r.amount-r.qst-r.tax-net)>0.05) r.warn.push(`Summe passt nicht zum Gutschriftsbetrag ${eur(net)}`);

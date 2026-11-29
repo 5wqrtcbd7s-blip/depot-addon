@@ -1,3 +1,6 @@
+## 0.3.1
+- PDF-Import an echte ING-Abrechnungen angepasst: Dividenden in Fremdwährung werden jetzt mit dem Bruttobetrag in Euro übernommen (vorher netto nach Quellensteuer), die Quellensteuer kommt direkt aus dem Euro-Wert der Abrechnung und als Datum zählt der Zahltag statt des Ex-Tags.
+
 ## 0.3.0
 - Import von ING-Abrechnungen als PDF: Wertpapierabrechnung Kauf, Verkauf und Sparplan sowie Dividenden- und Ertragsgutschriften. Viele Dateien auf einmal, mit Vorschau, Prüfung des Endbetrags und Dubletten-Erkennung.
 - Sammelkäufe aus dem Depotbestand-Import werden durch die echten Abrechnungen ersetzt oder entsprechend verringert, damit nichts doppelt zählt.
