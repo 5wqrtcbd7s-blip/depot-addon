@@ -256,6 +256,8 @@ def _yahoo_quote(isin):
     return None
 
 
+PROBE_HOSTS = {"api.onvista.de", "www.onvista.de", "stooq.com", "www.ls-tc.de", "api.boerse-frankfurt.de",
+               "www.tradegatebsx.com", "query1.finance.yahoo.com", "query2.finance.yahoo.com", "www.ariva.de"}
 _hist_status = {}  # isin -> {"tried": ts, "source": ..., "error": ...}
 HIST_RETRY = 1800  # seconds between attempts while no history could be fetched
 
@@ -395,6 +397,21 @@ class Handler(BaseHTTPRequestHandler):
                 isin = (urllib.parse.parse_qs(path.query).get("isin") or [""])[0].upper()
                 out = {"yahoo_paused_until": _yahoo["blocked_until"] and datetime.fromtimestamp(_yahoo["blocked_until"]).isoformat(),
                        "status": _hist_status}
+                probe = (urllib.parse.parse_qs(path.query).get("url") or [""])[0]
+                if probe:
+                    host = urllib.parse.urlparse(probe).hostname or ""
+                    if host not in PROBE_HOSTS:
+                        return self._send(400, json.dumps({"error": "Host nicht erlaubt"}))
+                    try:
+                        req = urllib.request.Request(probe, headers={"User-Agent": UA, "Accept": "application/json,text/csv,text/html,*/*",
+                                                                     "Accept-Language": "de-DE,de;q=0.9", "Referer": "https://%s/" % host})
+                        with urllib.request.urlopen(req, timeout=15) as r:
+                            out["probe"] = {"status": r.status, "body": r.read(4000).decode("utf-8", "replace")}
+                    except urllib.error.HTTPError as e:
+                        out["probe"] = {"status": e.code, "body": e.read(1500).decode("utf-8", "replace")}
+                    except Exception as e:
+                        out["probe"] = {"error": str(e)}
+                    return self._send(200, json.dumps(out, default=str))
                 if ISIN_RE.match(isin):
                     h = history(isin, force=True)
                     out["test"] = {"isin": isin, "points": len(h), "first": h[:1], "last": h[-1:], **_hist_status.get(isin, {})}
