@@ -21,7 +21,7 @@ und Import der CSV-Exporte der ING. Aktien und ETFs werden getrennt dargestellt.
 
 Aktuelle Kurse in Euro kommen von Tradegate, beim Öffnen und danach alle 15 Minuten automatisch
 (oder per **Kurse live abrufen** unter Positionen). Den Kursverlauf der letzten 12 Monate für die Trendsignale
-holt das Add-on einmal täglich von Yahoo Finance. Beide Schnittstellen sind inoffiziell und können sich ändern.
+holt das Add-on einmal täglich von Lang & Schwarz (Yahoo Finance als Ersatz). Beide Schnittstellen sind inoffiziell und können sich ändern.
 
 ## KI-Depotanalyse (optional)
 

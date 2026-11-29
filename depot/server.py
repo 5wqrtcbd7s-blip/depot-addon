@@ -1,7 +1,7 @@
 """Mein Depot: small server for the Home Assistant add-on.
 
 Serves the single-page app, keeps the portfolio in /data/depot.json
-(included in Home Assistant backups) and fetches live quotes from Tradegate and daily history from Yahoo Finance or onvista.
+(included in Home Assistant backups) and fetches live quotes from Tradegate and daily history from Lang & Schwarz (Yahoo Finance as fallback).
 Only the Python standard library is used.
 """
 import http.cookiejar
@@ -256,64 +256,39 @@ def _yahoo_quote(isin):
     return None
 
 
-PROBE_HOSTS = {"api.onvista.de", "www.onvista.de", "stooq.com", "www.ls-tc.de", "api.boerse-frankfurt.de",
-               "www.tradegatebsx.com", "query1.finance.yahoo.com", "query2.finance.yahoo.com", "www.ariva.de"}
-def _shape(v, depth=0):
-    if isinstance(v, dict):
-        return {k: _shape(x, depth + 1) for k, x in v.items()} if depth < 5 else "{...}"
-    if isinstance(v, list):
-        return {"len": len(v), "first": _shape(v[0], depth + 1), "last": _shape(v[-1], depth + 1)} if v else []
-    return v
-
-
 _hist_status = {}  # isin -> {"tried": ts, "source": ..., "error": ...}
 HIST_RETRY = 1800  # seconds between attempts while no history could be fetched
 
 
-def _onvista_json(url):
-    return json.loads(_http(url, timeout=15))
+LS_FILE = os.path.join(DATA_DIR, "ls_ids.json")
 
 
-def _onvista_history(isin):
-    """12-month daily closes from onvista (no key), preferring a EUR listing."""
-    found = _onvista_json("https://api.onvista.de/api/v1/instruments/query?" +
-                          urllib.parse.urlencode({"searchValue": isin, "limit": 5}))
-    items = found.get("list") or found.get("instrumentList", {}).get("list") or []
-    inst = next((i for i in items if (i.get("isin") or "").upper() == isin), items[0] if items else None)
+def _ls_history(isin):
+    """Daily EUR closes for the last 12 months from Lang & Schwarz Exchange (ls-tc.de, no key)."""
+    ids = _read_json(LS_FILE, {})
+    inst = ids.get(isin)
     if not inst:
-        raise ValueError("onvista: ISIN nicht gefunden")
-    etype, evalue = inst.get("entityType"), inst.get("entityValue")
-    notation = None
-    try:
-        snap = _onvista_json("https://api.onvista.de/api/v1/instruments/%s/%s/snapshot" % (etype, evalue))
-        quotes = (snap.get("quoteList") or {}).get("list") or []
-        def rank(q):
-            name = ((q.get("market") or {}).get("name") or "").lower()
-            eur = (q.get("isoCurrency") or q.get("currency") or "") == "EUR"
-            pref = next((i for i, m in enumerate(("xetra", "tradegate", "frankfurt", "stuttgart", "gettex")) if m in name), 9)
-            return (0 if eur else 1, pref)
-        if quotes:
-            notation = sorted(quotes, key=rank)[0].get("market", {}).get("idNotation") or sorted(quotes, key=rank)[0].get("idNotation")
-        notation = notation or (snap.get("quote") or {}).get("market", {}).get("idNotation") or (snap.get("quote") or {}).get("idNotation")
-    except Exception:
-        pass
-    end = datetime.now(timezone.utc)
-    params = {"resolution": "1D", "startDate": (end.replace(year=end.year - 1)).strftime("%Y-%m-%d"),
-              "endDate": end.strftime("%Y-%m-%d")}
-    if notation:
-        params["idNotation"] = notation
-    data = _onvista_json("https://api.onvista.de/api/v1/instruments/%s/%s/chart_history?%s" %
-                         (etype, evalue, urllib.parse.urlencode(params)))
-    times, closes = data.get("datetimeLast") or [], data.get("last") or []
-    hist = {}
-    for t, c in zip(times, closes):
-        if c:
-            hist[datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")] = round(float(c), 4)
-    return [{"d": d, "p": p} for d, p in sorted(hist.items())]
+        found = json.loads(_http("https://www.ls-tc.de/_rpc/json/.lstc/instrument/search/main?" +
+                                 urllib.parse.urlencode({"q": isin, "localeId": 2}), timeout=15))
+        match = next((f for f in found if (f.get("isin") or "").upper() == isin), None)
+        if not match:
+            raise ValueError("ISIN bei Lang & Schwarz nicht gefunden")
+        inst = match.get("instrumentId") or match.get("id")
+        ids[isin] = inst
+        _write_atomic(LS_FILE, json.dumps(ids))
+    data = json.loads(_http("https://www.ls-tc.de/_rpc/json/instrument/chart/dataForInstrument?" + urllib.parse.urlencode(
+        {"instrumentId": inst, "marketId": 1, "quotetype": "mid", "series": "history", "type": "mini", "localeId": 2}), timeout=20))
+    points = ((data.get("series") or {}).get("history") or {}).get("data") or []
+    cutoff = time.time() - 400 * 86400
+    days = {}
+    for t, p in points:
+        if p and t / 1000 >= cutoff:
+            days[datetime.fromtimestamp(t / 1000).strftime("%Y-%m-%d")] = round(float(p), 4)
+    return [{"d": d, "p": v} for d, v in sorted(days.items())]
 
 
 def history(isin, force=False):
-    """12-month daily history, fetched at most once per day per security (Yahoo, then onvista)."""
+    """12-month daily history, fetched at most once per day per security (Lang & Schwarz, then Yahoo)."""
     path = os.path.join(HIST_DIR, isin + ".json")
     cached = _read_json(path, None)
     today = datetime.now().strftime("%Y-%m-%d")
@@ -324,22 +299,19 @@ def history(isin, force=False):
         return cached.get("hist", []) if cached else []
     errors, hist, source = [], [], None
     try:
-        q = _yahoo_quote(isin)
-        if q and q.get("hist"):
-            hist, source = q["hist"], "Yahoo Finance (%s)" % q["symbol"]
-        else:
-            errors.append("Yahoo: kein Euro-Kursverlauf gefunden")
+        hist = _ls_history(isin)
+        source = "Lang & Schwarz" if hist else None
+        if not hist:
+            errors.append("Lang & Schwarz: leerer Kursverlauf")
     except Exception as e:
-        errors.append("Yahoo: %s" % e)
+        errors.append("Lang & Schwarz: %s" % e)
     if len(hist) < 30:
         try:
-            oh = _onvista_history(isin)
-            if len(oh) > len(hist):
-                hist, source = oh, "onvista"
-            elif not oh:
-                errors.append("onvista: leerer Kursverlauf")
+            q = _yahoo_quote(isin)
+            if q and len(q.get("hist") or []) > len(hist):
+                hist, source = q["hist"], "Yahoo Finance (%s)" % q["symbol"]
         except Exception as e:
-            errors.append("onvista: %s" % e)
+            errors.append("Yahoo: %s" % e)
     _hist_status[isin] = {"tried": time.time(), "source": source, "points": len(hist), "errors": errors}
     if hist:
         _write_atomic(path, json.dumps({"fetched": today, "source": source, "hist": hist}))
@@ -405,25 +377,6 @@ class Handler(BaseHTTPRequestHandler):
                 isin = (urllib.parse.parse_qs(path.query).get("isin") or [""])[0].upper()
                 out = {"yahoo_paused_until": _yahoo["blocked_until"] and datetime.fromtimestamp(_yahoo["blocked_until"]).isoformat(),
                        "status": _hist_status}
-                probe = (urllib.parse.parse_qs(path.query).get("url") or [""])[0]
-                if probe:
-                    host = urllib.parse.urlparse(probe).hostname or ""
-                    if host not in PROBE_HOSTS:
-                        return self._send(400, json.dumps({"error": "Host nicht erlaubt"}))
-                    try:
-                        req = urllib.request.Request(probe, headers={"User-Agent": UA, "Accept": "application/json,text/csv,text/html,*/*",
-                                                                     "Accept-Language": "de-DE,de;q=0.9", "Referer": "https://%s/" % host})
-                        with urllib.request.urlopen(req, timeout=15) as r:
-                            raw = r.read().decode("utf-8", "replace")
-                        try:
-                            out["probe"] = {"status": 200, "shape": _shape(json.loads(raw))}
-                        except ValueError:
-                            out["probe"] = {"status": 200, "body": raw[:4000]}
-                    except urllib.error.HTTPError as e:
-                        out["probe"] = {"status": e.code, "body": e.read(1500).decode("utf-8", "replace")}
-                    except Exception as e:
-                        out["probe"] = {"error": str(e)}
-                    return self._send(200, json.dumps(out, default=str))
                 if ISIN_RE.match(isin):
                     h = history(isin, force=True)
                     out["test"] = {"isin": isin, "points": len(h), "first": h[:1], "last": h[-1:], **_hist_status.get(isin, {})}
