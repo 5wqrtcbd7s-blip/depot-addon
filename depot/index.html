@@ -935,7 +935,8 @@ function interpret(ctx){
 }
 function vImport(){
   let body="";
-  if(importCtx){
+  if(pdfCtx) body=vPdfPreview();
+  else if(importCtx){
     const {header,mode,map,fileName}=importCtx; const {out,errs}=interpret(importCtx);
     const opts=i=>`<option value="">– nicht vorhanden –</option>`+header.map((h,ix)=>`<option value="${ix}" ${map[i]===ix?"selected":""}>${esc(h||("Spalte "+(ix+1)))}</option>`).join("");
     const prev=out.slice(0,12);
@@ -954,8 +955,8 @@ function vImport(){
     </section>`;
   }
   return `${sampleBanner()}<section class="card"><h2>Export der ING importieren</h2>
-  <p class="note">So kommst du an die Datei: Im Online-Banking der ING dein Depot öffnen. Für den <strong>Depotbestand</strong> in der Depotübersicht den Export als CSV wählen, er bringt Stückzahl, Einstandskurs und aktuellen Kurs mit. Für <strong>Käufe, Verkäufe und Dividenden</strong> die Umsätze bzw. Orderübersicht als CSV exportieren. Die Datei wird nur hier im Browser gelesen.</p>
-  <div class="drop" id="drop"><p style="margin:0 0 8px">CSV-Datei hierher ziehen oder</p><label class="btn" for="csvFile">Datei auswählen</label><input id="csvFile" type="file" accept=".csv,text/csv,.txt" hidden></div>
+  <p class="note">Zwei Wege: Der <strong>Depotbestand</strong> als CSV aus der Depotübersicht bringt Stückzahl, Einstandskurs und aktuellen Kurs. Die <strong>Abrechnungen als PDF</strong> aus der ING-Postbox (Wertpapierabrechnung Kauf/Verkauf, Sparplan, Dividenden- und Ertragsgutschrift) bringen jede Buchung einzeln mit Gebühren und Steuern. Du kannst viele PDFs auf einmal auswählen. Die Dateien werden nur hier im Browser gelesen.</p>
+  <div class="drop" id="drop"><p style="margin:0 0 8px">CSV oder PDF-Abrechnungen hierher ziehen oder</p><label class="btn" for="csvFile">Dateien auswählen</label><input id="csvFile" type="file" accept=".csv,text/csv,.txt,.pdf,application/pdf" multiple hidden></div>
   </section>${body}`;
 }
 function doImport(){
@@ -983,8 +984,142 @@ function handleFile(file){
   if(!file) return; const fr=new FileReader();
   fr.onload=()=>{ const rows=parseCSV(decode(fr.result)); if(!rows.length){toast("Die Datei ist leer oder kein CSV.");return}
     const hi=findHeader(rows); const header=rows[hi]; const mode=guessMode(header);
-    importCtx={rows,hi,header,mode,map:autoMap(header,mode),fileName:file.name}; render(); };
+    importCtx={rows,hi,header,mode,map:autoMap(header,mode),fileName:file.name}; pdfCtx=null; render(); };
   fr.readAsArrayBuffer(file);
+}
+
+/* ---------- ING PDF statements (Wertpapierabrechnung, Dividenden-/Ertragsgutschrift) ---------- */
+const PDFJS="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+let pdfCtx=null, pdfLib=null;
+function loadPdfJs(){
+  if(pdfLib) return pdfLib;
+  pdfLib=new Promise((ok,fail)=>{const s=document.createElement("script");s.src=PDFJS+"pdf.min.js";
+    s.onload=()=>{try{window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+"pdf.worker.min.js";ok(window.pdfjsLib)}catch(e){fail(e)}};
+    s.onerror=()=>{pdfLib=null;fail(new Error("PDF-Leser konnte nicht geladen werden (keine Internetverbindung?)"))};document.head.appendChild(s)});
+  return pdfLib;
+}
+async function pdfPages(buf){
+  const lib=await loadPdfJs(); const doc=await lib.getDocument({data:new Uint8Array(buf),isEvalSupported:false}).promise; const pages=[];
+  for(let p=1;p<=doc.numPages;p++){
+    const tc=await (await doc.getPage(p)).getTextContent(); const rows=[];
+    for(const it of tc.items){ if(!it.str||!it.str.trim()) continue; const x=it.transform[4], y=it.transform[5];
+      let r=rows.find(r=>Math.abs(r.y-y)<3); if(!r){r={y,parts:[]};rows.push(r)} r.parts.push({x,s:it.str.trim()}); }
+    rows.sort((a,b)=>b.y-a.y); pages.push(rows.map(r=>r.parts.sort((a,b)=>a.x-b.x).map(p=>p.s).join(" ").replace(/\s+/g," ")).join("\n"));
+  }
+  return pages;
+}
+const ING_DOC=/(Wertpapierabrechnung|Dividendengutschrift|Ertragsgutschrift|Aussch(ü|ue)ttung|Vorabpauschale|Zinsgutschrift|Fondsertrag)/i;
+function splitStatements(pages){
+  const docs=[]; for(const p of pages){ const head=p.split("\n").slice(0,25).join("\n");
+    if(!docs.length||(ING_DOC.test(head)&&/ISIN/.test(p))) docs.push(p); else docs[docs.length-1]+="\n"+p; }
+  return docs;
+}
+function parseIngStatement(text){
+  const T=text.replace(/ /g," "); const num=s=>Math.abs(parseNum(s));
+  const amt=re=>{const m=T.match(re);return m?num(m[m.length-1]):0};
+  const r={type:null,isin:findIsin((T.match(/ISIN[^\n]*/)||[""])[0])||findIsin(T),name:"",qty:0,price:0,fees:0,tax:0,qst:0,amount:0,date:null,warn:[]};
+  if(/Vorabpauschale/i.test(T)&&!/Wertpapierabrechnung/i.test(T)) return {...r,skip:"Vorabpauschale (wird noch nicht übernommen)"};
+  if(/Wertpapierabrechnung[^\n]*Verkauf/i.test(T)||/^\s*Verkauf\b/im.test(T)) r.type="sell";
+  else if(/Wertpapierabrechnung[^\n]*(Kauf|Sparplan)/i.test(T)) r.type="buy";
+  else if(/(Dividendengutschrift|Ertragsgutschrift|Aussch(ü|ue)ttung|Fondsertrag)/i.test(T)) r.type="div";
+  else if(/Zinsgutschrift/i.test(T)) return {...r,skip:"Zinsgutschrift (keine Wertpapier-Buchung)"};
+  if(!r.type) return {...r,skip:"Keine ING-Wertpapierabrechnung oder Gutschrift erkannt"};
+  if(!r.isin) return {...r,skip:"Keine ISIN gefunden"};
+  const nm=T.match(/Wertpapierbezeichnung\s+([^\n]+)/i); r.name=nm?nm[1].trim():r.isin;
+  const q=T.match(/Nominale\s+(?:St(?:ü|ue)ck\s+)?([\d.,]+)/i)||T.match(/([\d.,]+)\s+St(?:ü|ue)ck/i); r.qty=q?num(q[1]):0;
+  const d=T.match(/(?:Ausf(?:ü|ue)hrungstag|Schlusstag|Handelstag)[^\n\d]*(\d{2}\.\d{2}\.\d{4})/i)||T.match(/(?:Zahltag|Valuta|Gutschrift am|Ex-Tag)[^\n\d]*(\d{2}\.\d{2}\.\d{4})/i)||T.match(/(\d{2}\.\d{2}\.\d{4})/);
+  r.date=d?parseDate(d[1]):null;
+  // German taxes (Kapitalertragsteuer, Soli, Kirchensteuer); refunds are written with a minus sign
+  for(const m of T.matchAll(/^(?:[^\n]*?)(Kapitalertrags?teuer|Solidarit(?:ä|ae)tszuschlag|Kirchensteuer)[^\n]*?EUR\s+(-?[\d.,]+-?)\s*$/gim)){
+    if(/Bemessungsgrundlage|Verrechnet|Verlustverrechnung|Freistellungs/i.test(m[0])) continue; r.tax+=parseNum(m[2]); }
+  if(r.type==="div"){
+    const fx=T.match(/(?:Umg\.?\s*z\.?\s*Dev\.?-?Kurs|Devisenkurs|Umrechnungskurs)[^\n]*?\(?\s*([\d.,]+)\s*\)?[^\n]*?EUR\s+([\d.,]+)/i);
+    const br=T.match(/Brutto\s+([A-Z]{3})\s+([\d.,]+)/i);
+    if(br&&br[1].toUpperCase()==="EUR") r.amount=num(br[2]);
+    else if(fx) r.amount=num(fx[2]);
+    else if(br) r.warn.push("Bruttobetrag nicht in Euro");
+    if(!r.amount){const g=T.match(/(?:Ertrag|Aussch(?:ü|ue)ttung|Dividende)\s+EUR\s+([\d.,]+)/i); if(g) r.amount=num(g[1]);}
+    const qs=T.match(/(?:QuSt|Quellensteuer)[^\n]*?([A-Z]{3})\s+([\d.,]+)\s*$/im);
+    if(qs){ r.qst=num(qs[2]); if(qs[1].toUpperCase()!=="EUR"){const rate=fx?num(fx[1]):0; r.qst=rate?r.qst/rate:0; if(!rate) r.warn.push("Quellensteuer nicht umrechenbar");} }
+    const net=amt(/(?:Gesamtbetrag|Endbetrag)\s+zu\s+Ihren\s+Gunsten\s+EUR\s+([\d.,]+)/i);
+    if(!r.amount&&net) {r.amount=net+r.tax+r.qst; r.warn.push("Brutto aus Nettobetrag berechnet");}
+    if(net&&r.amount&&Math.abs(r.amount-r.qst-r.tax-net)>0.05) r.warn.push(`Summe passt nicht zum Gutschriftsbetrag ${eur(net)}`);
+    if(!(r.amount>0)) r.warn.push("Betrag nicht gefunden");
+    r.qty=0; r.price=0; r.fees=0;
+  } else {
+    const kw=amt(/Kurswert\s+EUR\s+([\d.,]+)/i);
+    const p=T.match(/^\s*(?:Ausf(?:ü|ue)hrungs)?[Kk]urs\s+EUR\s+([\d.,]+)/m)||T.match(/\bKurs\s+EUR\s+([\d.,]+)/);
+    r.price=p?num(p[1]):(kw&&r.qty?kw/r.qty:0);
+    for(const m of T.matchAll(/^([^\n]*?(?:Provision|Handelsplatzgeb(?:ü|ue)hr|B(?:ö|oe)rsengeb(?:ü|ue)hr|B(?:ö|oe)rsenentgelt|Transaktionsentgelt|Fremde\s+Spesen|Spesen|Maklercourtage|Clearstream|Ausgabeaufschlag|Rabatt|Bonifikation|Rückvergütung))[^\n]*?EUR\s+(-?[\d.,]+-?)\s*$/gim)){
+      const v=parseNum(m[2]); r.fees+=/Rabatt|Bonifikation|Rückvergütung/i.test(m[1])?-Math.abs(v):v; }
+    r.fees=Math.max(0,Math.round(r.fees*100)/100);
+    const end=amt(/Endbetrag\s+zu\s+Ihren\s+(?:Lasten|Gunsten)\s+EUR\s+([\d.,]+)/i);
+    const gross=kw||r.qty*r.price;
+    if(end&&gross){ const calc=r.type==="buy"?gross+r.fees+Math.max(r.tax,0):gross-r.fees-r.tax; if(Math.abs(calc-end)>0.05) r.warn.push(`Endbetrag ${eur(end)} weicht ab (berechnet ${eur(calc)})`); }
+    if(!(r.qty>0)) r.warn.push("Stückzahl nicht gefunden"); if(!(r.price>0)) r.warn.push("Kurs nicht gefunden");
+    if(r.type==="buy") r.tax=0; // tax on a buy is not a capital gains tax
+  }
+  r.tax=Math.round(r.tax*100)/100; r.qst=Math.round(r.qst*100)/100;
+  if(!r.date) r.warn.push("Datum nicht gefunden");
+  return r;
+}
+const txKey=t=>[t.date,t.type,t.isin,+(+t.qty||0).toFixed(4),+(+t.price||0).toFixed(4),+(+t.amount||0).toFixed(2)].join("|");
+async function handlePdfs(files){
+  toast(`${files.length} PDF-Datei${files.length>1?"en":""} werden gelesen …`);
+  const items=[];
+  for(const f of files){
+    try{ const docs=splitStatements(await pdfPages(await f.arrayBuffer()));
+      docs.forEach((t,i)=>items.push({file:f.name+(docs.length>1?` (${i+1})`:""),...parseIngStatement(t)})); }
+    catch(e){ items.push({file:f.name,skip:e.message||"PDF nicht lesbar"}); }
+  }
+  const have=new Set(S.tx.map(txKey)); const seen=new Set();
+  for(const it of items){ if(it.skip) continue; const k=txKey(it); it.dup=have.has(k)||seen.has(k); seen.add(k); it.use=!it.dup&&!it.warn.length||(!it.dup&&!!it.date&&(it.type==="div"?it.amount>0:it.qty>0&&it.price>0)); }
+  // Positions that only exist as a synthetic buy from the Depotbestand import
+  const repl={};
+  for(const t of S.tx.filter(t=>t.src==="ING Depotbestand")){
+    const mine=items.filter(i=>!i.skip&&i.use&&i.isin===t.isin&&i.type!=="div"); if(!mine.length) continue;
+    const others=S.tx.filter(x=>x.isin===t.isin&&x.id!==t.id&&x.type!=="div").reduce((a,x)=>a+(x.type==="buy"?x.qty:-x.qty),0);
+    const net=mine.reduce((a,x)=>a+(x.type==="buy"?x.qty:-x.qty),0)+others;
+    repl[t.isin]={id:t.id,qty:t.qty,net,full:net>=t.qty-0.001,on:net>0.0001};
+  }
+  pdfCtx={items,repl}; importCtx=null; render();
+}
+function vPdfPreview(){
+  const {items,repl}=pdfCtx; const ok=items.filter(i=>!i.skip); const sel=ok.filter(i=>i.use).length;
+  const R=Object.entries(repl);
+  return `<section class="card"><h2>ING-Abrechnungen <small>${ok.length} erkannt${items.length-ok.length?`, ${items.length-ok.length} übersprungen`:""}</small></h2>
+  <p class="note">Prüfe die erkannten Werte. Einträge mit Hinweis sind nicht vorausgewählt, schon vorhandene werden nicht doppelt angelegt. Quellensteuer bei Dividenden wird mitgespeichert, aber noch nicht verrechnet.</p>
+  <div class="tbl-wrap"><table><thead><tr><th></th><th>Datum</th><th>Art</th><th>Wertpapier</th><th class="r">Stück</th><th class="r">Kurs</th><th class="r">Betrag</th><th class="r">Gebühren</th><th class="r">Steuer</th><th>Hinweis</th></tr></thead><tbody>
+  ${items.map((it,ix)=>it.skip?`<tr><td></td><td colspan="9"><span class="nm">${esc(it.file)}</span><span class="isin">Übersprungen: ${esc(it.skip)}</span></td></tr>`
+    :`<tr><td><input type="checkbox" data-pdfuse="${ix}" ${it.use?"checked":""} aria-label="übernehmen"></td><td>${esc(fmtDate(it.date))}</td><td><span class="tag">${esc(TYPES[it.type])}</span></td>
+    <td><span class="nm">${esc(it.name)}</span><span class="isin">${esc(it.isin)} · ${esc(it.file)}</span></td>
+    <td class="r">${it.qty?fmtN.format(it.qty):""}</td><td class="r">${it.price?eur(it.price):""}</td><td class="r">${it.type==="div"?eur(it.amount):eur(it.qty*it.price)}</td><td class="r">${it.fees?eur(it.fees):""}</td>
+    <td class="r">${it.tax?eur(it.tax):""}${it.qst?`<br><span class="isin">QuSt ${eur(it.qst)}</span>`:""}</td>
+    <td class="small">${it.dup?"Schon vorhanden":esc(it.warn.join("; "))}</td></tr>`).join("")}
+  </tbody></table></div>
+  ${R.length?`<h2 style="margin-top:16px">Anfangsbestand ersetzen</h2><p class="note">Diese Positionen stammen bisher aus dem Depotbestand-Import, also als ein einziger Sammelkauf zum Einstandskurs. Damit keine Stücke doppelt zählen, ersetze ich den Sammelkauf durch die Abrechnungen. Decken die Abrechnungen nur einen Teil ab, bleibt der Rest als Sammelkauf stehen.</p>
+    ${R.map(([isin,r])=>`<label class="small" style="display:block;margin:4px 0"><input type="checkbox" data-repl="${esc(isin)}" ${r.on?"checked":""}> ${esc(secOf(isin).name)}: Bestand ${fmtN.format(r.qty)} Stück, aus Abrechnungen ${fmtN.format(r.net)} Stück. ${r.full?"Sammelkauf wird entfernt.":`Sammelkauf wird auf ${fmtN.format(Math.max(0,r.qty-r.net))} Stück verringert.`}</label>`).join("")}`:""}
+  <div class="row" style="margin-top:12px"><button class="primary" data-act="do-pdf-import" ${sel?"":"disabled"}>${sel} ${sel===1?"Eintrag":"Einträge"} übernehmen</button><button data-act="cancel-pdf">Abbrechen</button></div></section>`;
+}
+function doPdfImport(){
+  const {items,repl}=pdfCtx; let added=0, removed=0;
+  mutate(s=>{
+    for(const r of Object.values(repl)){ if(!r.on) continue; const t=s.tx.find(x=>x.id===r.id); if(!t) continue;
+      if(r.full) s.tx=s.tx.filter(x=>x.id!==r.id); else t.qty=Math.round((t.qty-r.net)*1e6)/1e6; removed++; }
+    const have=new Set(s.tx.map(txKey));
+    for(const it of items){ if(it.skip||!it.use) continue; const t={id:uid(),date:it.date,type:it.type,isin:it.isin,name:it.name,qty:it.qty,price:it.price,fees:it.fees,tax:it.tax,amount:it.amount,src:"ING-Abrechnung"};
+      if(it.qst) t.qst=it.qst; if(have.has(txKey(t))) continue; have.add(txKey(t));
+      const sec=s.sec[it.isin]||(s.sec[it.isin]={name:it.name,kind:guessKind(it.name,it.isin)}); if(!sec.name||sec.name===it.isin) sec.name=it.name;
+      s.tx.push(t); added++; }
+  });
+  pdfCtx=null; toast(`${added} ${added===1?"Eintrag":"Einträge"} übernommen${removed?`, ${removed} Sammelkauf/-käufe aus dem Depotbestand angepasst`:""}.`);
+  location.hash="#transaktionen"; render();
+}
+function handleFiles(list){
+  const files=[...(list||[])]; if(!files.length) return;
+  const pdfs=files.filter(f=>/\.pdf$/i.test(f.name)||f.type==="application/pdf");
+  if(pdfs.length) return handlePdfs(pdfs);
+  handleFile(files[0]);
 }
 
 /* ---------- Render & events ---------- */
@@ -1026,8 +1161,10 @@ function bindView(){
   const ty=$("#taxYear"); if(ty) ty.onchange=()=>{taxYearSel=+ty.value;render()};
   const sf=$("#setForm"); if(sf) sf.onsubmit=e=>{e.preventDefault();const n=id=>{const v=parseNum($("#"+id).value);return isFinite(v)?Math.abs(v):0};
     mutate(st=>{st.settings={freibetrag:n("s_fb"),kist:+$("#s_kist").value,vortragAktien:n("s_va"),vortragSonst:n("s_vs"),fbExtern:n("s_ext"),fbExternYear:new Date().getFullYear()}},{keepSample:true});toast("Einstellungen gespeichert.")};
-  const cf=$("#csvFile"); if(cf) cf.onchange=()=>handleFile(cf.files[0]);
-  const dr=$("#drop"); if(dr){dr.ondragover=e=>{e.preventDefault();dr.classList.add("over")};dr.ondragleave=()=>dr.classList.remove("over");dr.ondrop=e=>{e.preventDefault();dr.classList.remove("over");handleFile(e.dataTransfer.files[0])}}
+  const cf=$("#csvFile"); if(cf) cf.onchange=()=>handleFiles(cf.files);
+  const dr=$("#drop"); if(dr){dr.ondragover=e=>{e.preventDefault();dr.classList.add("over")};dr.ondragleave=()=>dr.classList.remove("over");dr.ondrop=e=>{e.preventDefault();dr.classList.remove("over");handleFiles(e.dataTransfer.files)}}
+  document.querySelectorAll("[data-pdfuse]").forEach(c=>c.onchange=()=>{pdfCtx.items[+c.dataset.pdfuse].use=c.checked;render()});
+  document.querySelectorAll("[data-repl]").forEach(c=>c.onchange=()=>{pdfCtx.repl[c.dataset.repl].on=c.checked});
   const im=$("#impMode"); if(im) im.onchange=()=>{importCtx.mode=im.value;importCtx.map=autoMap(importCtx.header,im.value);render()};
   document.querySelectorAll("[data-map]").forEach(s=>s.onchange=()=>{importCtx.map[s.dataset.map]=s.value===""?"":+s.value;render()});
   const idt=$("#impDate"); if(idt) idt.onchange=()=>{importCtx.startDate=idt.value};
@@ -1046,6 +1183,8 @@ document.addEventListener("click", async e=>{
   if(a==="advice") startAdvice();
   if(a==="do-import") doImport();
   if(a==="cancel-import"){ importCtx=null; render(); }
+  if(a==="do-pdf-import") doPdfImport();
+  if(a==="cancel-pdf"){ pdfCtx=null; render(); }
   if(a==="backup"){ const data=JSON.stringify(S,null,1); const fn=`depot-sicherung-${todayISO()}.json`;
     try{ const dl=window.claude&&window.claude.use?await window.claude.use("downloads"):null; if(dl){await dl.save({filename:fn,data});return} }catch(err){ if(err&&err.code&&err.code!=="unavailable"){toast("Download abgebrochen.");return} }
     toast("Download hier nicht verfügbar."); }

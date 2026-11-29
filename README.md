@@ -2,7 +2,7 @@
 
 Depotverwaltung für dein Aktiendepot: Positionen, Käufe und Verkäufe, Gewinn/Verlust, Dividenden,
 Steuerschätzung (Abgeltungsteuer, Sparerpauschbetrag, Teilfreistellung), Analyse mit Trendsignalen
-und Import der CSV-Exporte der ING. Aktien und ETFs werden getrennt dargestellt.
+und Import der ING-Exporte (Depotbestand als CSV, Abrechnungen und Dividendengutschriften als PDF). Aktien und ETFs werden getrennt dargestellt.
 
 ## Installation
 

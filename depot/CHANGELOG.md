@@ -1,3 +1,8 @@
+## 0.3.0
+- Import von ING-Abrechnungen als PDF: Wertpapierabrechnung Kauf, Verkauf und Sparplan sowie Dividenden- und Ertragsgutschriften. Viele Dateien auf einmal, mit Vorschau, Prüfung des Endbetrags und Dubletten-Erkennung.
+- Sammelkäufe aus dem Depotbestand-Import werden durch die echten Abrechnungen ersetzt oder entsprechend verringert, damit nichts doppelt zählt.
+- Quellensteuer aus Dividendengutschriften wird mitgespeichert.
+
 ## 0.2.5
 - Kursverlauf für die Trendanalyse kommt jetzt von Lang & Schwarz (12 Monate, Euro, einmal täglich). Yahoo Finance hatte Home Assistant dauerhaft gesperrt, deshalb blieb die Analyse ohne Trendaussage. Yahoo dient nur noch als Ersatz.
 - Fehlversuche werden höchstens alle 30 Minuten wiederholt und mit Grund im Add-on-Protokoll vermerkt.
