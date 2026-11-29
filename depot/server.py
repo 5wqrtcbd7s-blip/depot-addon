@@ -263,8 +263,8 @@ HIST_RETRY = 1800  # seconds between attempts while no history could be fetched
 LS_FILE = os.path.join(DATA_DIR, "ls_ids.json")
 
 
-def _ls_history(isin):
-    """Daily EUR closes for the last 12 months from Lang & Schwarz Exchange (ls-tc.de, no key)."""
+def _ls_history(isin, days=400):
+    """Daily EUR closes for the last `days` days from Lang & Schwarz Exchange (ls-tc.de, no key)."""
     ids = _read_json(LS_FILE, {})
     inst = ids.get(isin)
     if not inst:
@@ -279,7 +279,7 @@ def _ls_history(isin):
     data = json.loads(_http("https://www.ls-tc.de/_rpc/json/instrument/chart/dataForInstrument?" + urllib.parse.urlencode(
         {"instrumentId": inst, "marketId": 1, "quotetype": "mid", "series": "history", "type": "mini", "localeId": 2}), timeout=20))
     points = ((data.get("series") or {}).get("history") or {}).get("data") or []
-    cutoff = time.time() - 400 * 86400
+    cutoff = time.time() - days * 86400
     days = {}
     for t, p in points:
         if p and t / 1000 >= cutoff:
@@ -317,6 +317,27 @@ def history(isin, force=False):
         _write_atomic(path, json.dumps({"fetched": today, "source": source, "hist": hist}))
         return hist
     print("Kein Kursverlauf für %s: %s" % (isin, "; ".join(errors)))
+    return cached.get("hist", []) if cached else []
+
+
+BENCH_DIR = os.path.join(DATA_DIR, "bench")
+
+
+def bench(isin):
+    """Long daily history (up to 15 years) of a benchmark ETF, cached once per day."""
+    path = os.path.join(BENCH_DIR, isin + ".json")
+    cached = _read_json(path, None)
+    today = datetime.now().strftime("%Y-%m-%d")
+    if cached and cached.get("fetched") == today and cached.get("hist"):
+        return cached["hist"]
+    try:
+        hist = _ls_history(isin, days=15 * 366)
+    except Exception as e:
+        print("Kein Index-Verlauf für %s: %s" % (isin, e))
+        hist = []
+    if hist:
+        _write_atomic(path, json.dumps({"fetched": today, "hist": hist}))
+        return hist
     return cached.get("hist", []) if cached else []
 
 
@@ -364,7 +385,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path)
-        m = re.search(r"/api/(state|quote|advice|diag)$", path.path.rstrip("/"))
+        m = re.search(r"/api/(state|quote|advice|diag|bench)$", path.path.rstrip("/"))
         if m:
             name = m.group(1)
             if name == "state":
@@ -373,6 +394,12 @@ class Handler(BaseHTTPRequestHandler):
                 info = _read_json(ADVICE_FILE, {})
                 info.update({"enabled": bool(api_key()), "running": _advice_job["running"]})
                 return self._send(200, json.dumps(info))
+            if name == "bench":
+                isin = (urllib.parse.parse_qs(path.query).get("isin") or [""])[0].upper()
+                if not ISIN_RE.match(isin):
+                    return self._send(400, json.dumps({"error": "Ungültige ISIN"}))
+                h = bench(isin)
+                return self._send(200 if h else 502, json.dumps({"isin": isin, "hist": h} if h else {"error": "Kein Kursverlauf"}))
             if name == "diag":
                 isin = (urllib.parse.parse_qs(path.query).get("isin") or [""])[0].upper()
                 out = {"yahoo_paused_until": _yahoo["blocked_until"] and datetime.fromtimestamp(_yahoo["blocked_until"]).isoformat(),

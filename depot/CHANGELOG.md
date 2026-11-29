@@ -1,3 +1,8 @@
+## 0.5.0
+- Neue Karte „Echte Rendite“ in der Übersicht: Rendite pro Jahr nach dem internen Zinsfuß, berücksichtigt alle Käufe, Verkäufe und Dividenden mit Datum.
+- Vergleich mit einem Index (MSCI World, ACWI, S&P 500, DAX, Nasdaq-100 oder FTSE All-World): Die App legt jede Zahlung am selben Tag in einen Index-ETF an und zeigt, was daraus geworden wäre, mit Verlaufsdiagramm.
+- Neuer Endpunkt /api/bench liefert den langen Kursverlauf des Vergleichs-ETFs (Lang & Schwarz, täglich zwischengespeichert).
+
 ## 0.4.1
 - Bestandsabgleich erkennt überflüssige und doppelte Korrekturbuchungen und fasst sie per Knopf „Korrekturen bereinigen“ zu höchstens einer Korrektur pro Position zusammen.
 - Die Korrekturknöpfe ersetzen jetzt bestehende Korrekturen der Position, statt neue dazuzulegen.

@@ -455,6 +455,7 @@ function vOverview(C){
     <div class="tile"><span class="lbl">Realisiert ${y}</span><span class="val ${T.real>=0?"up-t":"down-t"}">${eurS(T.real)}</span><span class="sub">aus Verkäufen</span></div>
     <div class="tile"><span class="lbl">Freibetrag übrig ${y}</span><span class="val">${eur(T.fbLeft)}</span><span class="sub"><span class="meter" style="display:block;margin-top:4px" aria-hidden="true"><span style="width:${(fbPct*100).toFixed(1)}%"></span></span>${fmtP.format(fbPct)} von ${eur(T.fb)} genutzt</span></div>
   </section>
+  ${isSample?"":vPerformance(C)}
   <section class="card"><h2>Aktien und ETFs <small>Anteil am Depotwert</small></h2>
     ${C.pos.length?`<div class="split" role="img" aria-label="Aufteilung Aktien und ETFs">${groups(C).filter(g=>g.value>0).map(g=>`<span style="width:${(g.share*100).toFixed(2)}%;background:var(${g.c})" data-tip="${esc(g.title)}\n${esc(eur(g.value))} · ${esc(fmtP.format(g.share))}"></span>`).join("")}</div>
     <div class="split-cols">${groups(C).map(g=>`<div class="split-col" style="border-left-color:var(${g.c})">${grpHead(g)}<span class="big">${eur(g.value)}</span><span class="small muted">${fmtP.format(g.share)} vom Depot · ${eur(g.cost)} investiert</span><span><span class="${g.gain>=0?"up-t":"down-t"}" style="font-weight:600">${eurS(g.gain)}</span> ${pill(g.gainPct,pct(g.gainPct))}</span></div>`).join("")}</div>`:`<div class="empty">Noch keine Positionen.</div>`}
@@ -1202,6 +1203,93 @@ function recAction(a,isin){
     toast(r.need>0?`${fmtQ.format(r.need)} Stück ${r.name} als Anfangsbestand gebucht.`:r.need<0?`${fmtQ.format(-r.need)} Stück ${r.name} ausgebucht.`:`Korrekturen für ${r.name} entfernt.`); }
 }
 
+/* ---------- Echte Rendite (geldgewichtet) und Vergleich mit einem Index ---------- */
+const BENCHES={"IE00B4L5Y983":"MSCI World (iShares Core)","IE00B6R52259":"MSCI ACWI (iShares)","IE00B5BMR087":"S&P 500 (iShares Core)","DE0005933931":"DAX (iShares Core)","IE00B53SL495":"Nasdaq-100 (Invesco)","IE00BK5BQT80":"FTSE All-World (Vanguard)"};
+const benchCache={}; let benchBusy=false;
+function cashflows(){ // pre-tax flows from the investor's view: money in is negative, money out positive
+  const f=[];
+  for(const t of S.tx){ if(!t.date) continue;
+    if(t.type==="buy") f.push({d:t.date,v:-(t.qty*t.price+(t.fees||0)),src:t.src});
+    else if(t.type==="sell") f.push({d:t.date,v:t.qty*t.price-(t.fees||0),src:t.src});
+    else if(t.type==="div"&&t.amount>0) f.push({d:t.date,v:t.amount,src:t.src}); }
+  return f.sort((a,b)=>a.d<b.d?-1:1);
+}
+const yearsBetween=(a,b)=>(new Date(b+"T12:00:00")-new Date(a+"T12:00:00"))/(365.25*864e5);
+function xirr(flows){ // flows: [{d,v}], needs a sign change
+  if(flows.length<2||!flows.some(f=>f.v<0)||!flows.some(f=>f.v>0)) return null;
+  const d0=flows[0].d, ts=flows.map(f=>yearsBetween(d0,f.d));
+  const npv=r=>flows.reduce((a,f,i)=>a+f.v/Math.pow(1+r,ts[i]),0);
+  let lo=-0.9999, hi=10, flo=npv(lo), fhi=npv(hi); if(flo*fhi>0) return null;
+  for(let i=0;i<200;i++){ const mid=(lo+hi)/2, fm=npv(mid); if(Math.abs(fm)<1e-7) return mid; if(flo*fm<0){hi=mid;fhi=fm}else{lo=mid;flo=fm} }
+  return (lo+hi)/2;
+}
+function priceOn(hist,d){ // last close on or before d (first close if d is before the series)
+  let lo=0,hi=hist.length-1,ans=-1; while(lo<=hi){const m=(lo+hi)>>1; if(hist[m].d<=d){ans=m;lo=m+1}else hi=m-1}
+  return hist[ans<0?0:ans].p;
+}
+function performance(C){
+  const flows=cashflows(); if(!flows.length) return null;
+  const today=todayISO(), end=C.tot.value;
+  const all=[...flows,{d:today,v:end}];
+  const inflow=-flows.filter(f=>f.v<0).reduce((a,f)=>a+f.v,0), outflow=flows.filter(f=>f.v>0).reduce((a,f)=>a+f.v,0);
+  const P={start:flows[0].d,years:yearsBetween(flows[0].d,today),irr:xirr(all),gain:end+outflow-inflow,inflow,outflow,end,
+    estimated:flows.filter(f=>f.src==="Bestandsabgleich"||f.src==="ING Depotbestand").length};
+  const bi=S.settings.bench||"IE00B4L5Y983", h=benchCache[bi];
+  if(h&&h.length){
+    let units=0; const curve=[]; let net=0;
+    for(const f of flows){ units+=-f.v/priceOn(h,f.d); net+=-f.v; curve.push({d:f.d,units,net}); }
+    const lastP=h.at(-1).p, bEnd=units*lastP;
+    // weekly sample of the shadow portfolio for the chart
+    const pts=[]; let ci=0, u=0, n=0;
+    for(const x of h){ if(x.d<P.start) continue; while(ci<curve.length&&curve[ci].d<=x.d){u=curve[ci].units;n=curve[ci].net;ci++}
+      if(!pts.length||yearsBetween(pts.at(-1).d,x.d)>=7/365.25||x===h.at(-1)) pts.push({d:x.d,b:u*x.p,n}); }
+    P.bench={isin:bi,name:BENCHES[bi]||secOf(bi).name||bi,end:bEnd,irr:xirr([...flows,{d:today,v:bEnd}]),gain:bEnd+outflow-inflow,pts,asOf:h.at(-1).d,units};
+  }
+  return P;
+}
+async function loadBench(){
+  const bi=S.settings.bench||"IE00B4L5Y983"; if(benchCache[bi]||benchBusy||store.mode!=="server") return;
+  benchBusy=true;
+  try{ const r=await fetch(`api/bench?isin=${encodeURIComponent(bi)}`); const j=await r.json(); benchCache[bi]=r.ok&&Array.isArray(j.hist)?j.hist:[]; }
+  catch(e){ benchCache[bi]=[]; }
+  benchBusy=false; if(view==="uebersicht") render();
+}
+function perfChart(P){
+  const B=P.bench, pts=B.pts; if(pts.length<2) return "";
+  const W=560,H=210,pl=56,pr=10,pt=10,pb=26;
+  const t0=new Date(pts[0].d).getTime(), t1=new Date(pts.at(-1).d).getTime();
+  const max=niceMax(Math.max(...pts.map(p=>Math.max(p.b,p.n)),P.end));
+  const X=t=>pl+(W-pl-pr)*(t-t0)/((t1-t0)||1), Y=v=>pt+(H-pt-pb)*(1-Math.max(v,0)/max);
+  let g="";
+  for(let i=0;i<=4;i++){const v=max*i/4;g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="${i?"var(--grid)":"var(--axis)"}"/><text x="${pl-6}" y="${Y(v)+4}" text-anchor="end">${esc(fmtE0.format(v))}</text>`}
+  const y0=new Date(t0).getFullYear(), y1=new Date(t1).getFullYear();
+  for(let y=y0+1;y<=y1;y++){const x=X(new Date(y,0,1).getTime());g+=`<text x="${x}" y="${H-8}" text-anchor="middle">${y}</text><line x1="${x}" x2="${x}" y1="${pt}" y2="${H-pb}" stroke="var(--grid)"/>`}
+  const path=k=>pts.map((p,i)=>`${i?"L":"M"}${X(new Date(p.d).getTime()).toFixed(1)} ${Y(p[k]).toFixed(1)}`).join(" ");
+  g+=`<path d="${path("n")}" fill="none" stroke="var(--fg-2)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  g+=`<path d="${path("b")}" fill="none" stroke="var(--s1)" stroke-width="2"/>`;
+  g+=`<circle cx="${X(t1)}" cy="${Y(P.end)}" r="5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2" data-tip="Dein Depot heute\n${esc(eur(P.end))}"/>`;
+  g+=`<circle cx="${X(t1)}" cy="${Y(pts.at(-1).b)}" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2" data-tip="Index-Depot heute\n${esc(eur(pts.at(-1).b))}"/>`;
+  pts.forEach((p,i)=>{const xa=X(new Date(p.d).getTime()), xb=i<pts.length-1?X(new Date(pts[i+1].d).getTime()):xa+2;g+=`<rect x="${xa}" y="${pt}" width="${Math.max(xb-xa,1)}" height="${H-pt-pb}" fill="transparent" data-tip="${esc(fmtDate(p.d))}\nIndex-Depot: ${esc(eur(p.b))}\nNetto eingezahlt: ${esc(eur(p.n))}"/>`});
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Vergleich mit dem Index">${g}</svg>
+  <ul class="legend" style="flex-direction:row;flex-wrap:wrap;gap:16px;margin-top:8px"><li><span class="sw" style="background:var(--s1)"></span>Gleiche Zahlungen in ${esc(B.name)}</li><li><span class="sw" style="background:var(--fg-2)"></span>Netto eingezahlt</li><li><span class="sw" style="background:var(--accent);border-radius:50%"></span>Dein Depot heute</li></ul>`;
+}
+function vPerformance(C){
+  const P=performance(C); if(!P) return "";
+  if(!benchCache[S.settings.bench||"IE00B4L5Y983"]) loadBench();
+  const B=P.bench, opt=Object.entries(BENCHES).map(([k,v])=>`<option value="${k}" ${k===(S.settings.bench||"IE00B4L5Y983")?"selected":""}>${esc(v)}</option>`).join("");
+  const irr=v=>v==null?"–":pct(v), diff=B&&P.irr!=null&&B.irr!=null?P.irr-B.irr:null;
+  return `<section class="card"><h2>Echte Rendite <small>seit ${esc(fmtDate(P.start))}, geldgewichtet, vor Steuern</small></h2>
+  <div class="tiles" style="margin:0 0 12px">
+    <div class="tile"><span class="lbl">Dein Depot pro Jahr</span><span class="val ${P.irr>=0?"up-t":"down-t"}">${irr(P.irr)}</span><span class="sub">Gewinn gesamt ${esc(eurS(P.gain))}</span></div>
+    <div class="tile"><span class="lbl">Index pro Jahr</span><span class="val">${B?irr(B.irr):"…"}</span><span class="sub">${B?`gleiche Zahlungen, heute ${esc(eur(B.end))}`:store.mode==="server"?"Kursverlauf wird geladen":"nur im Home-Assistant-Add-on"}</span></div>
+    <div class="tile"><span class="lbl">Unterschied</span><span class="val ${diff==null?"":diff>=0?"up-t":"down-t"}">${diff==null?"–":(diff>=0?"+":"")+fmtP.format(diff).replace(/\s?%/," Pp.")}</span><span class="sub">${diff==null?"":diff>=0?"besser als der Index":"schlechter als der Index"}${B?` · ${esc(eurS(P.end-B.end))}`:""}</span></div>
+  </div>
+  <label class="small" style="font-weight:600;color:var(--fg-2)">Vergleichsindex&nbsp;<select id="benchSel">${opt}</select></label>
+  ${B?perfChart(P):""}
+  <p class="note">Die Rendite pro Jahr berücksichtigt, wann wie viel Geld ein- und ausgeflossen ist (interner Zinsfuß). Käufe zählen als Einzahlung, Verkäufe und Dividenden als Auszahlung, der heutige Depotwert als Endwert. Für den Vergleich investiert die App jede Zahlung am selben Tag in einen ETF auf den Index und zieht Verkäufe und Dividenden dort wieder ab. Gebühren sind enthalten, Steuern nicht.${P.estimated?` <strong>${P.estimated} Buchungen sind Schätzungen</strong> aus Depotbestand oder Bestandsabgleich, mit echten Abrechnungen wird die Rendite genauer.`:""}</p>
+  </section>`;
+}
+
 /* ---------- Render & events ---------- */
 function render(){
   view=currentView();
@@ -1241,6 +1329,7 @@ function bindView(){
   const ty=$("#taxYear"); if(ty) ty.onchange=()=>{taxYearSel=+ty.value;render()};
   const sf=$("#setForm"); if(sf) sf.onsubmit=e=>{e.preventDefault();const n=id=>{const v=parseNum($("#"+id).value);return isFinite(v)?Math.abs(v):0};
     mutate(st=>{st.settings={freibetrag:n("s_fb"),kist:+$("#s_kist").value,vortragAktien:n("s_va"),vortragSonst:n("s_vs"),fbExtern:n("s_ext"),fbExternYear:new Date().getFullYear()}},{keepSample:true});toast("Einstellungen gespeichert.")};
+  const bs=$("#benchSel"); if(bs) bs.onchange=()=>{mutate(st=>{st.settings.bench=bs.value},{keepSample:true}); loadBench();};
   const cf=$("#csvFile"); if(cf) cf.onchange=()=>handleFiles(cf.files);
   const dr=$("#drop"); if(dr){dr.ondragover=e=>{e.preventDefault();dr.classList.add("over")};dr.ondragleave=()=>dr.classList.remove("over");dr.ondrop=e=>{e.preventDefault();dr.classList.remove("over");handleFiles(e.dataTransfer.files)}}
   document.querySelectorAll("[data-pdfuse]").forEach(c=>c.onchange=()=>{pdfCtx.items[+c.dataset.pdfuse].use=c.checked;render()});
