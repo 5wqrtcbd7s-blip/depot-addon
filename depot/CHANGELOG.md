@@ -1,3 +1,8 @@
+## 0.4.0
+- Neuer Bestandsabgleich unter ING-Import: vergleicht die Stückzahlen aus dem ING-Depotbestand (CSV) mit allen gebuchten Käufen und Verkäufen und zeigt jede Abweichung.
+- Erkennt Aktiensplits an Kurssprüngen (z. B. NVIDIA und Broadcom 1:10) und rechnet ältere Buchungen auf Knopfdruck um.
+- Fehlende Stücke lassen sich als Anfangsbestand zum ING-Einstandskurs buchen, überzählige ohne Gewinn ausbuchen.
+
 ## 0.3.1
 - PDF-Import an echte ING-Abrechnungen angepasst: Dividenden in Fremdwährung werden jetzt mit dem Bruttobetrag in Euro übernommen (vorher netto nach Quellensteuer), die Quellensteuer kommt direkt aus dem Euro-Wert der Abrechnung und als Datum zählt der Zahltag statt des Ex-Tags.
 
