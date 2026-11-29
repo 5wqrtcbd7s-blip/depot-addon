@@ -258,6 +258,14 @@ def _yahoo_quote(isin):
 
 PROBE_HOSTS = {"api.onvista.de", "www.onvista.de", "stooq.com", "www.ls-tc.de", "api.boerse-frankfurt.de",
                "www.tradegatebsx.com", "query1.finance.yahoo.com", "query2.finance.yahoo.com", "www.ariva.de"}
+def _shape(v, depth=0):
+    if isinstance(v, dict):
+        return {k: _shape(x, depth + 1) for k, x in v.items()} if depth < 5 else "{...}"
+    if isinstance(v, list):
+        return {"len": len(v), "first": _shape(v[0], depth + 1), "last": _shape(v[-1], depth + 1)} if v else []
+    return v
+
+
 _hist_status = {}  # isin -> {"tried": ts, "source": ..., "error": ...}
 HIST_RETRY = 1800  # seconds between attempts while no history could be fetched
 
@@ -406,7 +414,11 @@ class Handler(BaseHTTPRequestHandler):
                         req = urllib.request.Request(probe, headers={"User-Agent": UA, "Accept": "application/json,text/csv,text/html,*/*",
                                                                      "Accept-Language": "de-DE,de;q=0.9", "Referer": "https://%s/" % host})
                         with urllib.request.urlopen(req, timeout=15) as r:
-                            out["probe"] = {"status": r.status, "body": r.read(4000).decode("utf-8", "replace")}
+                            raw = r.read().decode("utf-8", "replace")
+                        try:
+                            out["probe"] = {"status": 200, "shape": _shape(json.loads(raw))}
+                        except ValueError:
+                            out["probe"] = {"status": 200, "body": raw[:4000]}
                     except urllib.error.HTTPError as e:
                         out["probe"] = {"status": e.code, "body": e.read(1500).decode("utf-8", "replace")}
                     except Exception as e:
