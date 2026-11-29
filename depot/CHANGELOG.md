@@ -1,3 +1,6 @@
+## 0.2.2
+- Kursverlauf für die Trendanalyse: Wenn Yahoo Finance blockiert, kommt der 12-Monats-Verlauf jetzt von onvista. Fehlversuche werden nur noch alle 30 Minuten wiederholt und im Add-on-Protokoll mit Grund angezeigt.
+
 ## 0.2.1
 - Live-Kurse kommen jetzt von Tradegate (Euro, ohne Anmeldung). Yahoo Finance wird nur noch einmal täglich für den Kursverlauf gefragt und pausiert automatisch, wenn Yahoo zu viele Anfragen meldet.
 

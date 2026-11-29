@@ -1,7 +1,7 @@
 """Mein Depot: small server for the Home Assistant add-on.
 
 Serves the single-page app, keeps the portfolio in /data/depot.json
-(included in Home Assistant backups) and fetches quotes from Yahoo Finance.
+(included in Home Assistant backups) and fetches live quotes from Tradegate and daily history from Yahoo Finance or onvista.
 Only the Python standard library is used.
 """
 import http.cookiejar
@@ -256,20 +256,85 @@ def _yahoo_quote(isin):
     return None
 
 
-def history(isin):
-    """12-month daily history from Yahoo, fetched at most once per day per security."""
+_hist_status = {}  # isin -> {"tried": ts, "source": ..., "error": ...}
+HIST_RETRY = 1800  # seconds between attempts while no history could be fetched
+
+
+def _onvista_json(url):
+    return json.loads(_http(url, timeout=15))
+
+
+def _onvista_history(isin):
+    """12-month daily closes from onvista (no key), preferring a EUR listing."""
+    found = _onvista_json("https://api.onvista.de/api/v1/instruments/query?" +
+                          urllib.parse.urlencode({"searchValue": isin, "limit": 5}))
+    items = found.get("list") or found.get("instrumentList", {}).get("list") or []
+    inst = next((i for i in items if (i.get("isin") or "").upper() == isin), items[0] if items else None)
+    if not inst:
+        raise ValueError("onvista: ISIN nicht gefunden")
+    etype, evalue = inst.get("entityType"), inst.get("entityValue")
+    notation = None
+    try:
+        snap = _onvista_json("https://api.onvista.de/api/v1/instruments/%s/%s/snapshot" % (etype, evalue))
+        quotes = (snap.get("quoteList") or {}).get("list") or []
+        def rank(q):
+            name = ((q.get("market") or {}).get("name") or "").lower()
+            eur = (q.get("isoCurrency") or q.get("currency") or "") == "EUR"
+            pref = next((i for i, m in enumerate(("xetra", "tradegate", "frankfurt", "stuttgart", "gettex")) if m in name), 9)
+            return (0 if eur else 1, pref)
+        if quotes:
+            notation = sorted(quotes, key=rank)[0].get("market", {}).get("idNotation") or sorted(quotes, key=rank)[0].get("idNotation")
+        notation = notation or (snap.get("quote") or {}).get("market", {}).get("idNotation") or (snap.get("quote") or {}).get("idNotation")
+    except Exception:
+        pass
+    end = datetime.now(timezone.utc)
+    params = {"resolution": "1D", "startDate": (end.replace(year=end.year - 1)).strftime("%Y-%m-%d"),
+              "endDate": end.strftime("%Y-%m-%d")}
+    if notation:
+        params["idNotation"] = notation
+    data = _onvista_json("https://api.onvista.de/api/v1/instruments/%s/%s/chart_history?%s" %
+                         (etype, evalue, urllib.parse.urlencode(params)))
+    times, closes = data.get("datetimeLast") or [], data.get("last") or []
+    hist = {}
+    for t, c in zip(times, closes):
+        if c:
+            hist[datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")] = round(float(c), 4)
+    return [{"d": d, "p": p} for d, p in sorted(hist.items())]
+
+
+def history(isin, force=False):
+    """12-month daily history, fetched at most once per day per security (Yahoo, then onvista)."""
     path = os.path.join(HIST_DIR, isin + ".json")
     cached = _read_json(path, None)
     today = datetime.now().strftime("%Y-%m-%d")
-    if cached and cached.get("fetched") == today:
-        return cached.get("hist", [])
+    if cached and cached.get("fetched") == today and cached.get("hist") and not force:
+        return cached["hist"]
+    st = _hist_status.get(isin, {})
+    if not force and time.time() - st.get("tried", 0) < HIST_RETRY:
+        return cached.get("hist", []) if cached else []
+    errors, hist, source = [], [], None
     try:
         q = _yahoo_quote(isin)
-    except YahooBlocked:
-        q = None
-    if q and q.get("hist"):
-        _write_atomic(path, json.dumps({"fetched": today, "symbol": q["symbol"], "hist": q["hist"]}))
-        return q["hist"]
+        if q and q.get("hist"):
+            hist, source = q["hist"], "Yahoo Finance (%s)" % q["symbol"]
+        else:
+            errors.append("Yahoo: kein Euro-Kursverlauf gefunden")
+    except Exception as e:
+        errors.append("Yahoo: %s" % e)
+    if len(hist) < 30:
+        try:
+            oh = _onvista_history(isin)
+            if len(oh) > len(hist):
+                hist, source = oh, "onvista"
+            elif not oh:
+                errors.append("onvista: leerer Kursverlauf")
+        except Exception as e:
+            errors.append("onvista: %s" % e)
+    _hist_status[isin] = {"tried": time.time(), "source": source, "points": len(hist), "errors": errors}
+    if hist:
+        _write_atomic(path, json.dumps({"fetched": today, "source": source, "hist": hist}))
+        return hist
+    print("Kein Kursverlauf für %s: %s" % (isin, "; ".join(errors)))
     return cached.get("hist", []) if cached else []
 
 
@@ -317,7 +382,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path)
-        m = re.search(r"/api/(state|quote|advice)$", path.path.rstrip("/"))
+        m = re.search(r"/api/(state|quote|advice|diag)$", path.path.rstrip("/"))
         if m:
             name = m.group(1)
             if name == "state":
@@ -326,6 +391,14 @@ class Handler(BaseHTTPRequestHandler):
                 info = _read_json(ADVICE_FILE, {})
                 info.update({"enabled": bool(api_key()), "running": _advice_job["running"]})
                 return self._send(200, json.dumps(info))
+            if name == "diag":
+                isin = (urllib.parse.parse_qs(path.query).get("isin") or [""])[0].upper()
+                out = {"yahoo_paused_until": _yahoo["blocked_until"] and datetime.fromtimestamp(_yahoo["blocked_until"]).isoformat(),
+                       "status": _hist_status}
+                if ISIN_RE.match(isin):
+                    h = history(isin, force=True)
+                    out["test"] = {"isin": isin, "points": len(h), "first": h[:1], "last": h[-1:], **_hist_status.get(isin, {})}
+                return self._send(200, json.dumps(out, default=str))
             if name == "quote":
                 isin = (urllib.parse.parse_qs(path.query).get("isin") or [""])[0].upper()
                 if not ISIN_RE.match(isin):
